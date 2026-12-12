@@ -1,5 +1,11 @@
 # Changelog
 
+## Deploy tooling (2026-12-12)
+
+- `pnpm deploy:home`: sticky Luxor home sandbox, uploads `git archive HEAD`, installs and builds, persistent preview URL as `PUBLIC_URL`, Linq webhook create/update with the signing secret captured into `.env`, systemd service, public health check, outbound reachability report.
+- `pnpm luxor:check`, `pnpm snapshot:builder` (saves `ROOM_SNAPSHOT_ID`), `pnpm rooms:cleanup`; scripts read `.env`.
+- `/api/health`; the webhook route loads the bot lazily so `next build` works without credentials.
+
 ## Generated games (2026-12-12)
 
 - `/play [idea]` now invents a fresh game every time (replaces the fixed game list).

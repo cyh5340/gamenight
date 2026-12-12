@@ -9,9 +9,14 @@
   "scripts": {
     "dev": "tsx scripts/dev.ts",
     "test": "pnpm -r --if-present test",
-    "typecheck": "pnpm -r --if-present typecheck"
+    "typecheck": "pnpm -r --if-present typecheck",
+    "luxor:check": "tsx scripts/luxor-check.ts",
+    "snapshot:builder": "tsx scripts/build-builder-snapshot.ts",
+    "deploy:home": "tsx scripts/deploy-home.ts",
+    "rooms:cleanup": "tsx scripts/rooms-cleanup.ts"
   },
   "devDependencies": {
+    "@linqapp/sdk": "0.90.2",
     "@luxorai/sandbox": "1.12.0",
     "@types/node": "^22.20.8",
     "@types/qrcode-terminal": "^0.12.2",

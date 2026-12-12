@@ -69,6 +69,19 @@ With no `LINQ_API_KEY`, `pnpm dev` runs in **fake chat mode**. Open `/dev/chat` 
 
 Bot players for testing: `pnpm --filter @gamenight/room sim --url http://localhost:8100 --key <k> --players 4`.
 
+## Deploy (Luxor, no Vercel/GitHub needed)
+
+The sandboxes host everything. With `.env` filled in (see `.env.example`):
+
+```bash
+pnpm luxor:check        # one tiny throwaway sandbox: network mode + what it can reach (cents)
+pnpm snapshot:builder   # builder snapshot for generated games; saves ROOM_SNAPSHOT_ID to .env
+pnpm deploy:home        # sticky home sandbox: upload HEAD, build, public URL, Linq webhook, systemd
+pnpm rooms:cleanup --dry-run   # list/terminate orphaned game sandboxes
+```
+
+`deploy:home` generates `PUBLIC_URL` from the sandbox's preview URL, registers the Linq webhook at `PUBLIC_URL/api/webhooks/linq`, and writes `PUBLIC_URL`, `LINQ_WEBHOOK_SECRET`, `LINQ_WEBHOOK_SUBSCRIPTION_ID` and `LUXOR_HOME_SESSION_ID` back into `.env`. It's idempotent: rerun it after each commit to redeploy. `--fake-chat` deploys without real Linq traffic, and `--no-webhook` skips the webhook step.
+
 ## Configuration
 
 See [`.env.example`](.env.example). Secrets come from environment variables only.

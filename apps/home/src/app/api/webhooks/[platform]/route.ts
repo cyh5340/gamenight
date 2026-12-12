@@ -1,7 +1,11 @@
 import { after } from "next/server";
-import { bot } from "@/lib/bot";
+import type { bot as Bot } from "@/lib/bot";
 
-type Platform = keyof typeof bot.webhooks;
+// The bot (and its Linq adapter, which needs credentials) loads on the first request,
+// not at build time.
+export const dynamic = "force-dynamic";
+
+type Platform = keyof typeof Bot.webhooks;
 
 interface Context {
   params: Promise<{ platform: string }>;
@@ -9,6 +13,7 @@ interface Context {
 
 async function handleRequest(request: Request, context: Context) {
   const { platform } = await context.params;
+  const { bot } = await import("@/lib/bot");
 
   const handler = bot.webhooks[platform as Platform];
 

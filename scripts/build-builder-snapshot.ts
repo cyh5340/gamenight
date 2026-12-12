@@ -2,14 +2,16 @@
 // base image (Node 24 + Claude Code preinstalled) + the starter kit with node_modules installed.
 // Prints ROOM_SNAPSHOT_ID for the home server's environment.
 //
-//   LUXOR_API_KEY=lx_... pnpm tsx scripts/build-builder-snapshot.ts
+//   pnpm snapshot:builder      (reads LUXOR_API_KEY from .env)
 //
 // Costs a few minutes of one small sandbox plus snapshot storage.
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { LuxorSandbox, stdoutText, stderrText } from "@luxorai/sandbox";
 
+const ENV_FILE = resolve(import.meta.dirname, "../.env");
+if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 const KIT_SRC = resolve(import.meta.dirname, "../apps/room/kit");
 const KIT_DIR = "/home/tenki/kit";
 
@@ -38,6 +40,12 @@ try {
   if (res.exitCode !== 0) throw new Error("kit install failed");
   const snap = await sandbox.createSnapshotAndWait(session.id, { name: "gamenight-builder-base" });
   console.log(`\nROOM_SNAPSHOT_ID=${snap.id}`);
+  if (existsSync(ENV_FILE)) {
+    const text = readFileSync(ENV_FILE, "utf8");
+    const line = `ROOM_SNAPSHOT_ID=${snap.id}`;
+    writeFileSync(ENV_FILE, /^ROOM_SNAPSHOT_ID=.*$/m.test(text) ? text.replace(/^ROOM_SNAPSHOT_ID=.*$/m, line) : `${text}\n${line}\n`);
+    console.log("saved to .env (redeploy home to pick it up)");
+  }
 } finally {
   await session.close();
 }
