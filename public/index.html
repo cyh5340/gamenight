@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>gc-games</title>
+<style>
+  :root {
+    --bg: #fff8ef; --ink: #1d1a24; --muted: #6b6475; --card: #ffffff;
+    --accent: #ff5c8a; --accent2: #5b8cff; --line: #eee3d6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #16141c; --ink: #f4effa; --muted: #a59fb0; --card: #221f2b; --line: #332f3d; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: ui-rounded, system-ui, -apple-system, sans-serif;
+    background: var(--bg); color: var(--ink); line-height: 1.5;
+  }
+  main { max-width: 34rem; margin: 0 auto; padding: 3.5rem 1.25rem 4rem; }
+  h1 { font-size: 2.6rem; line-height: 1.1; margin: 0 0 .75rem; letter-spacing: -.02em; }
+  .lede { color: var(--muted); font-size: 1.1rem; margin: 0 0 2rem; }
+
+  .number-card {
+    background: var(--card); border: 2px solid var(--line); border-radius: 1.25rem;
+    padding: 1.5rem; text-align: center; box-shadow: 0 6px 0 var(--line);
+  }
+  .label { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .number {
+    display: block; font-size: 2.1rem; font-weight: 800; margin: .35rem 0 1.1rem;
+    font-variant-numeric: tabular-nums; color: var(--ink); text-decoration: none;
+  }
+  .actions { display: flex; gap: .6rem; justify-content: center; flex-wrap: wrap; }
+  .btn {
+    font: inherit; font-weight: 700; font-size: .95rem; border: 0; cursor: pointer;
+    padding: .7rem 1.1rem; border-radius: 999px; text-decoration: none;
+    background: var(--accent); color: #fff;
+  }
+  .btn.secondary { background: transparent; color: var(--ink); border: 2px solid var(--line); }
+  .btn:active { transform: translateY(1px); }
+  .missing { color: var(--muted); font-style: italic; }
+
+  ol { list-style: none; padding: 0; margin: 2.5rem 0 0; counter-reset: step; }
+  ol li {
+    counter-increment: step; position: relative; padding: 0 0 1.4rem 3rem;
+  }
+  ol li::before {
+    content: counter(step); position: absolute; left: 0; top: -.1rem;
+    width: 2.1rem; height: 2.1rem; border-radius: 50%; display: grid; place-items: center;
+    background: var(--accent2); color: #fff; font-weight: 800;
+  }
+  ol b { display: block; }
+  ol span { color: var(--muted); }
+  code { background: var(--line); padding: .05rem .4rem; border-radius: .35rem; font-weight: 700; }
+
+  .footer { margin-top: 2rem; padding-top: 1.5rem; border-top: 2px dashed var(--line); color: var(--muted); font-size: .9rem; }
+  .footer a { color: var(--accent2); font-weight: 700; }
+  .toast {
+    position: fixed; left: 50%; bottom: 1.5rem; transform: translate(-50%, 2rem); opacity: 0;
+    background: var(--ink); color: var(--bg); padding: .55rem 1rem; border-radius: 999px;
+    font-weight: 700; transition: .2s;
+  }
+  .toast.show { transform: translate(-50%, 0); opacity: 1; }
+</style>
+</head>
+<body>
+<main>
+  <h1>a tiny game for your group chat, every week 🎮</h1>
+  <p class="lede">Add this number to your iMessage group. Every Sunday it drops a small, silly browser game riffing on whatever your chat's been talking about. Compete for the high score, roast each other, repeat.</p>
+
+  <section class="number-card" aria-live="polite">
+    <div class="label">add this number to your group chat</div>
+    <a class="number" id="number" href="#">…</a>
+    <div class="actions" id="actions" hidden>
+      <button class="btn" id="copy">Copy number</button>
+      <a class="btn secondary" href="/contact.vcf">Save contact</a>
+      <a class="btn secondary" id="text">Text it</a>
+    </div>
+  </section>
+
+  <ol>
+    <li><b>Save the contact</b><span>so it shows up as GC Games, not a random number.</span></li>
+    <li><b>Add it to a group chat</b><span>any iMessage group with 2+ friends.</span></li>
+    <li><b>Wait for Sunday, or text <code>drop</code></b><span>and a fresh game lands in the chat within a minute or two.</span></li>
+    <li><b>Play, then gloat</b><span>the games pick up your chat's inside jokes. Gently. Nothing mean.</span></li>
+  </ol>
+
+  <div class="footer">
+    <p>Privacy: messages stay in memory only, used just for game ideas, never saved to disk. Remove the number from the chat anytime to stop.</p>
+    <p>Want a taste first? <a href="/games/fallback.html">Play the classic: Snack Attack →</a></p>
+  </div>
+</main>
+<div class="toast" id="toast">copied ✨</div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  fetch('/api/info').then((r) => r.json()).then(({ phone, display }) => {
+    if (!phone) {
+      $('number').textContent = 'number coming soon';
+      $('number').classList.add('missing');
+      $('number').removeAttribute('href');
+      return;
+    }
+    $('number').textContent = display;
+    $('number').href = 'sms:' + phone;
+    $('text').href = 'sms:' + phone + '&body=' + encodeURIComponent('drop');
+    $('actions').hidden = false;
+    $('copy').onclick = async () => {
+      try { await navigator.clipboard.writeText(phone); } catch { prompt('Copy this number:', phone); return; }
+      $('toast').classList.add('show');
+      setTimeout(() => $('toast').classList.remove('show'), 1400);
+    };
+  }).catch(() => { $('number').textContent = 'number unavailable'; });
+</script>
+</body>
+</html>

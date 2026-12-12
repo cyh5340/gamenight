@@ -1,0 +1,7 @@
+node_modules/
+.env
+.env.*
+!.env.example
+public/games/*
+!public/games/fallback.html
+.DS_Store

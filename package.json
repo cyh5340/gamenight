@@ -1,0 +1,17 @@
+{
+  "name": "gc-games",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Weekly vibe-coded games for iMessage group chats, via Linq",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch --env-file-if-exists=.env server.js"
+  },
+  "engines": { "node": ">=20.6" },
+  "dependencies": {
+    "express": "^4.21.2",
+    "openai": "^4.77.0"
+  }
+}
