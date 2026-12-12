@@ -13,7 +13,8 @@
     "luxor:check": "tsx scripts/luxor-check.ts",
     "snapshot:builder": "tsx scripts/build-builder-snapshot.ts",
     "deploy:home": "tsx scripts/deploy-home.ts",
-    "rooms:cleanup": "tsx scripts/rooms-cleanup.ts"
+    "rooms:cleanup": "tsx scripts/rooms-cleanup.ts",
+    "setup:secrets": "tsx scripts/setup-secrets.ts"
   },
   "devDependencies": {
     "@linqapp/sdk": "0.90.2",
