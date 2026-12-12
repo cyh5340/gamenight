@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatResults } from "../format.js";
+import { formatResults } from "../format";
 import {
   createWhoSaidIt,
   reduceWhoSaidIt,
@@ -8,7 +8,7 @@ import {
   WSI_RULES,
   type WsiAction,
   type WsiState,
-} from "./whoSaidIt.js";
+} from "./whoSaidIt";
 
 const T0 = 1_000_000;
 

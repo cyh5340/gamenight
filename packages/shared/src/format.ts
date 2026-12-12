@@ -1,6 +1,6 @@
 // Chat copy. Every bot message is short: iMessage groups are not the place for essays.
 
-import type { GameSummary } from "./types.js";
+import type { GameSummary } from "./types";
 
 const ROASTS = [
   (n: string) => `${n}, the group has noticed. Practice before next week.`,
@@ -21,7 +21,7 @@ export function formatResults(s: GameSummary): string {
   const lines: string[] = [];
   const winner = s.awards.find((a) => a.key === "winner");
   lines.push(
-    winner ? `🏆 ${winner.name} wins ${s.title}! (${winner.detail})` : `🎄 ${s.title} is a wrap!`,
+    winner ? `🏆 ${winner.name} wins ${s.title} with ${winner.detail}!` : `🎄 ${s.title} is a wrap!`,
   );
   if (s.bestLine) lines.push(`😂 Best line: "${s.bestLine.text}" (${s.bestLine.author})`);
   const mysterious = s.awards.find((a) => a.key === "mysterious");

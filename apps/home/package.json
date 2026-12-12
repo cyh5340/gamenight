@@ -1,25 +1,31 @@
 {
-  "name": "home",
+  "name": "@gamenight/home",
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -H 0.0.0.0 -p 3000",
     "build": "next build",
-    "start": "next start",
-    "typecheck": "tsc --noEmit"
+    "start": "next start -H 0.0.0.0 -p ${PORT:-3000}",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
-    "@chat-adapter/state-memory": "latest",
-    "@linqapp/chat-sdk-adapter": "latest",
-    "chat": "latest",
+    "@chat-adapter/state-memory": "4.48.0",
+    "@linqapp/chat-sdk-adapter": "0.6.0",
+    "chat": "4.48.0",
     "next": "^16.2.3",
     "react": "^19.2.5",
-    "react-dom": "^19.2.5"
+    "react-dom": "^19.2.5",
+    "@gamenight/shared": "workspace:*",
+    "@linqapp/sdk": "0.90.2",
+    "@luxorai/sandbox": "1.12.0",
+    "standardwebhooks": "^1.0.0"
   },
   "devDependencies": {
     "@types/node": "^25.6.0",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
-    "typescript": "^6.0.2"
+    "typescript": "^6.0.2",
+    "vitest": "^3.2.0"
   }
 }

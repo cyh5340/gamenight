@@ -2,7 +2,7 @@
 // Identity: the client keeps a random secret `token` in localStorage. The server derives
 // a public playerId from it, so the token is never sent to other players.
 
-import type { GameKind } from "./types.js";
+import type { GameKind } from "./types";
 
 export interface HelloPayload {
   token: string;
@@ -38,5 +38,5 @@ export interface ClientToServer {
 /** Room -> home results callback body (POST /api/rooms/:roomId/results). */
 export interface ResultsPost {
   roomId: string;
-  summary: import("./types.js").GameSummary;
+  summary: import("./types").GameSummary;
 }

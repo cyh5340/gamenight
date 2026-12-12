@@ -10,7 +10,7 @@ import {
   rank,
   setConnection,
   type Seats,
-} from "../players.js";
+} from "../players";
 import {
   DEFAULT_TIMING,
   GAME_TITLES,
@@ -20,8 +20,8 @@ import {
   type GameSummary,
   type Outcome,
   type TimingSettings,
-} from "../types.js";
-import { cleanText, shuffle } from "../util.js";
+} from "../types";
+import { cleanText, shuffle } from "../util";
 
 export const WSI_RULES = {
   minPlayers: 3,

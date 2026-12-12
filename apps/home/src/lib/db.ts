@@ -1,0 +1,198 @@
+// SQLite via Node's built-in node:sqlite (no native build step on the sandbox).
+// Lives in ~/gamenight-data by default, never /tmp (cleared when a Luxor session snapshots).
+//
+// Privacy: no message text, no phone numbers. Members are stored as keyed hashes of the
+// Linq handle id; per-group message activity is stored as daily counts only.
+
+import { createHmac } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { config, requireHashSecret } from "./config";
+
+const SCHEMA = `
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS groups (
+  id TEXT PRIMARY KEY,               -- Linq chat id
+  created_at INTEGER NOT NULL,
+  intro_sent INTEGER NOT NULL DEFAULT 0,
+  first_game_at INTEGER,
+  last_activity_at INTEGER,          -- last inbound message from a member
+  last_nudge_at INTEGER,
+  nudges_muted INTEGER NOT NULL DEFAULT 0,
+  opted_out INTEGER NOT NULL DEFAULT 0,
+  season INTEGER NOT NULL DEFAULT 1,
+  is_fake INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS members (
+  group_id TEXT NOT NULL REFERENCES groups(id),
+  member_hash TEXT NOT NULL,
+  first_seen_at INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL,
+  PRIMARY KEY (group_id, member_hash)
+);
+
+CREATE TABLE IF NOT EXISTS message_counts (
+  group_id TEXT NOT NULL REFERENCES groups(id),
+  day TEXT NOT NULL,                 -- YYYY-MM-DD (UTC)
+  inbound INTEGER NOT NULL DEFAULT 0,
+  outbound INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (group_id, day)
+);
+
+CREATE TABLE IF NOT EXISTS games (
+  id TEXT PRIMARY KEY,               -- also the room id
+  slug TEXT NOT NULL UNIQUE,         -- unguessable public link id: /g/:slug
+  group_id TEXT NOT NULL REFERENCES groups(id),
+  kind TEXT NOT NULL,
+  theme TEXT,
+  status TEXT NOT NULL,              -- scheduled | starting | live | finished | failed | expired | canceled
+  scheduled_for INTEGER,
+  rsvp_message_id TEXT,
+  room_secret_hash TEXT,
+  room_key TEXT,
+  provider TEXT,
+  provider_ref TEXT,
+  room_url TEXT,
+  created_at INTEGER NOT NULL,
+  started_at INTEGER,
+  ended_at INTEGER,
+  link_opens INTEGER NOT NULL DEFAULT 0,
+  summary_json TEXT,
+  error TEXT
+);
+CREATE INDEX IF NOT EXISTS games_group ON games(group_id, created_at);
+CREATE INDEX IF NOT EXISTS games_status ON games(status, scheduled_for);
+CREATE INDEX IF NOT EXISTS games_rsvp ON games(rsvp_message_id);
+
+CREATE TABLE IF NOT EXISTS rsvps (
+  game_id TEXT NOT NULL REFERENCES games(id),
+  member_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (game_id, member_hash)
+);
+
+CREATE TABLE IF NOT EXISTS results (
+  game_id TEXT NOT NULL REFERENCES games(id),
+  group_id TEXT NOT NULL,
+  season INTEGER NOT NULL,
+  player_key TEXT NOT NULL,          -- lowercased display name: how the season board groups people
+  player_name TEXT NOT NULL,
+  score INTEGER NOT NULL,
+  rank INTEGER NOT NULL,
+  PRIMARY KEY (game_id, player_key)
+);
+
+CREATE TABLE IF NOT EXISTS chat_kv (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  expires_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS chat_lists (
+  key TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  value TEXT NOT NULL,
+  expires_at INTEGER,
+  PRIMARY KEY (key, seq)
+);
+CREATE TABLE IF NOT EXISTS chat_subscriptions (
+  thread_id TEXT PRIMARY KEY
+);
+
+-- Dev-only: transcript for the fake-chat page. Real Linq traffic is never written here.
+CREATE TABLE IF NOT EXISTS fake_messages (
+  id TEXT PRIMARY KEY,
+  chat_id TEXT NOT NULL,
+  direction TEXT NOT NULL,           -- inbound | outbound
+  sender TEXT NOT NULL,
+  parts_json TEXT NOT NULL,
+  reactions_json TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS fake_messages_chat ON fake_messages(chat_id, created_at);
+`;
+
+type GlobalWithDb = typeof globalThis & { __gamenightDb?: DatabaseSync };
+
+/** One connection per process (survives Next.js dev hot reloads). */
+export function db(): DatabaseSync {
+  const g = globalThis as GlobalWithDb;
+  if (!g.__gamenightDb) {
+    mkdirSync(config.dataDir, { recursive: true });
+    const file = process.env.DATABASE_FILE ?? join(config.dataDir, "gamenight.sqlite");
+    const conn = new DatabaseSync(file);
+    conn.exec(SCHEMA);
+    g.__gamenightDb = conn;
+  }
+  return g.__gamenightDb;
+}
+
+/** For tests: use a fresh in-memory database. */
+export function useMemoryDb(): DatabaseSync {
+  const conn = new DatabaseSync(":memory:");
+  conn.exec(SCHEMA);
+  (globalThis as GlobalWithDb).__gamenightDb = conn;
+  return conn;
+}
+
+export function tx<T>(fn: () => T): T {
+  const conn = db();
+  conn.exec("BEGIN IMMEDIATE");
+  try {
+    const out = fn();
+    conn.exec("COMMIT");
+    return out;
+  } catch (e) {
+    conn.exec("ROLLBACK");
+    throw e;
+  }
+}
+
+/** Keyed hash of a member identifier. The raw handle is never persisted. */
+export function memberHash(handleId: string): string {
+  return createHmac("sha256", requireHashSecret()).update(handleId).digest("base64url").slice(0, 22);
+}
+
+export function utcDay(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+// ---- typed rows -----------------------------------------------------------------
+
+export interface GroupRow {
+  id: string;
+  created_at: number;
+  intro_sent: number;
+  first_game_at: number | null;
+  last_activity_at: number | null;
+  last_nudge_at: number | null;
+  nudges_muted: number;
+  opted_out: number;
+  season: number;
+  is_fake: number;
+}
+
+export interface GameRow {
+  id: string;
+  slug: string;
+  group_id: string;
+  kind: string;
+  theme: string | null;
+  status: "scheduled" | "starting" | "live" | "finished" | "failed" | "expired" | "canceled";
+  scheduled_for: number | null;
+  rsvp_message_id: string | null;
+  room_secret_hash: string | null;
+  room_key: string | null;
+  provider: string | null;
+  provider_ref: string | null;
+  room_url: string | null;
+  created_at: number;
+  started_at: number | null;
+  ended_at: number | null;
+  link_opens: number;
+  summary_json: string | null;
+  error: string | null;
+}

@@ -1,5 +1,5 @@
-import type { Outcome, Player } from "./types.js";
-import { cleanText, uniqueName } from "./util.js";
+import type { Outcome, Player } from "./types";
+import { cleanText, uniqueName } from "./util";
 
 export const MAX_PLAYERS = 16;
 export const MAX_NAME = 20;

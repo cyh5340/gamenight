@@ -1,0 +1,53 @@
+// All configuration comes from environment variables (see .env.example at the repo root).
+
+import { randomBytes } from "node:crypto";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+const env = process.env;
+
+/** Fake chat mode: the bot talks to the dev fake-chat page instead of the real Linq API. */
+export const FAKE_CHAT = env.FAKE_CHAT === "1";
+
+/** Fixed dev-only secret so the fake chat and the adapter agree without setup. Never used with real Linq. */
+const DEV_WEBHOOK_SECRET = "whsec_ZGV2LW9ubHktZ2FtZW5pZ2h0LWZha2UtY2hhdC1zZWNyZXQ=";
+
+function required(name: string): string {
+  const v = env[name];
+  if (!v) throw new Error(`Missing required env var ${name}`);
+  return v;
+}
+
+export const config = {
+  /** Public base URL of the home server, e.g. the Luxor preview URL or http://192.168.1.5:3000. */
+  publicUrl: (env.PUBLIC_URL ?? "http://localhost:3000").replace(/\/$/, ""),
+  /** URL rooms use to reach the home server (may differ from publicUrl locally). */
+  internalUrl: (env.INTERNAL_URL ?? env.PUBLIC_URL ?? "http://127.0.0.1:3000").replace(/\/$/, ""),
+  dataDir: env.DATA_DIR ?? join(homedir(), "gamenight-data"),
+  linq: {
+    apiKey: FAKE_CHAT ? "fake-chat-key" : (env.LINQ_API_KEY ?? ""),
+    webhookSecret: FAKE_CHAT ? DEV_WEBHOOK_SECRET : (env.LINQ_WEBHOOK_SECRET ?? ""),
+    /** Fake mode points the real SDK at our own /dev/linq stand-in. */
+    baseURL: FAKE_CHAT
+      ? `${(env.INTERNAL_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "")}/dev/linq/api/partner`
+      : env.LINQ_BASE_URL || undefined,
+  },
+  roomProvider: (env.ROOM_PROVIDER ?? "local") as "local" | "luxor",
+  /** Rooms clean themselves up after this long, no matter what. */
+  roomMaxDurationMs: Number(env.ROOM_MAX_DURATION_MS ?? 4 * 60 * 60 * 1000),
+  adminToken: env.ADMIN_TOKEN ?? "",
+  /** Pepper for hashing member handles so raw identifiers are never stored. */
+  hashSecret: env.HASH_SECRET ?? (FAKE_CHAT ? "dev-hash-secret" : ""),
+  defaultTimeZone: env.DEFAULT_TZ ?? "America/Los_Angeles",
+  nudgeAfterDays: Number(env.NUDGE_AFTER_DAYS ?? 5),
+  nudgeEveryDays: Number(env.NUDGE_EVERY_DAYS ?? 7),
+};
+
+export function requireHashSecret(): string {
+  if (!config.hashSecret) return required("HASH_SECRET");
+  return config.hashSecret;
+}
+
+export function newSecret(bytes = 24): string {
+  return randomBytes(bytes).toString("base64url");
+}

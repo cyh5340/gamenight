@@ -1,5 +1,5 @@
-import type { GameDefinition, GameKind } from "../types.js";
-import { whoSaidIt } from "./whoSaidIt.js";
+import type { GameDefinition, GameKind } from "../types";
+import { whoSaidIt } from "./whoSaidIt";
 
 // Games are looked up by kind at runtime (room server, home server).
 // Typed loosely here; each game keeps its own precise types internally.
