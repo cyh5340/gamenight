@@ -1,5 +1,10 @@
 # Changelog
 
+## Multiplayer acceptance gate (2026-12-12)
+
+- The build contract now pins a presence protocol: `hello` with an ack, and `state` to every socket with a `players` list of everyone seated, plus `you` and `hostId`.
+- New platform-owned acceptance check, written into the sandbox at check time so the build agent can't edit it. 3 players with different tokens must each see all 3 names, and a wrong room key must be refused. One Codex repair pass on failure, otherwise no link is posted. Verified locally against a good starter (pass) and a deliberately broken one (fail), and live on Luxor ("Tinsel Tells", 3.2 min end to end).
+
 ## OpenAI + first live Luxor build (2026-12-12)
 
 - Switched both agents to OpenAI: the Linq agent uses the Responses API with a zod/strict JSON schema (`LLM_MODEL`, default `gpt-5.5`; `LLM_BASE_URL` for OpenAI-compatible endpoints). The Luxor agent runs `codex exec` (Codex CLI 0.154.0 on Luxor's base image) with `CODEX_API_KEY=secrets://OPENAI_API_KEY` via Luxor transparent injection. Contract also written as AGENTS.md.

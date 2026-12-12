@@ -9,7 +9,7 @@
 
 import { config } from "../config";
 import { LocalRoomProvider } from "../rooms/local";
-import { BUILD_CONTRACT, GAME_DIR, GAME_PORT, KIT_DIR } from "./contract";
+import { ACCEPTANCE_SCRIPT, BUILD_CONTRACT, GAME_DIR, GAME_PORT, KIT_DIR } from "./contract";
 import type { GameSpec } from "./linq-agent";
 
 export interface BuildContext {
@@ -127,12 +127,23 @@ class LuxorGameBuilder implements GameBuilder {
       if (!built.ok) throw new Error(`build agent failed: ${built.out.slice(-800)}`);
 
       onProgress("testing");
-      let test = await run(`cd ${GAME_DIR} && RESULTS_FILE=${GAME_DIR}/selftest-results.json timeout 180 npm run selftest`, { timeoutMs: 200_000 });
-      if (!test.ok) {
-        // One repair pass with the failure in hand.
-        await codex(`The game in this directory was built for BUILD_PROMPT.md under AGENTS.md, but \`npm run selftest\` failed when the platform ran it. Fix the game so it passes. Output tail:\n${test.out.slice(-3000)}`);
-        test = await run(`cd ${GAME_DIR} && timeout 180 npm run selftest`, { timeoutMs: 200_000 });
-        if (!test.ok) throw new Error(`selftest failed: ${test.out.slice(-800)}`);
+      // Two gates: the agent's own selftest (plays a full game), then the platform's acceptance
+      // check, written fresh here so the agent can't weaken it (3 players must all see each other,
+      // wrong room key refused). One repair pass if either fails; otherwise no link is posted.
+      const verify = async () => {
+        const selftest = await run(`cd ${GAME_DIR} && RESULTS_FILE=${GAME_DIR}/selftest-results.json timeout 180 npm run selftest`, { timeoutMs: 200_000 });
+        if (!selftest.ok) return { ok: false, what: "`npm run selftest`", out: selftest.out };
+        await session.writeFile(`${KIT_DIR}/acceptance.mjs`, ACCEPTANCE_SCRIPT);
+        const acceptance = await run(`cd ${KIT_DIR} && node acceptance.mjs ${GAME_DIR}`, { timeoutMs: 60_000 });
+        if (!acceptance.ok) return { ok: false, what: "the platform's multiplayer presence check (see 'Presence protocol' in AGENTS.md)", out: acceptance.out };
+        return { ok: true, what: "", out: acceptance.out };
+      };
+      let check = await verify();
+      if (!check.ok) {
+        onProgress("testing", `repairing: ${check.what} failed`);
+        await codex(`The game in this directory was built for BUILD_PROMPT.md under AGENTS.md, but ${check.what} failed when the platform ran it. Fix the game so it passes, then run \`npm run selftest\` again. Output tail:\n${check.out.slice(-3000)}`);
+        check = await verify();
+        if (!check.ok) throw new Error(`${check.what} failed: ${check.out.slice(-800)}`);
       }
 
       onProgress("deploying");

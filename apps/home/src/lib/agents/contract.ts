@@ -46,6 +46,70 @@ ${SANDBOX_LIMITS}
 12. Content comes only from the game itself and what players type into it. Keep it friendly; no slurs, no sexual content.
 13. Write \`selftest.mjs\` and an npm script \`"selftest": "node selftest.mjs"\` that starts the server on a random port, connects at least 3 bot players with socket.io-client (already in node_modules), plays a COMPLETE game to the end through the real socket protocol (use short timers via an env var if needed), asserts that a results summary matching the shape above was produced, then exits 0. Run it and iterate until it passes.
 
+## Presence protocol (the platform checks this before deploying; keep it exactly)
+- Client -> server: \`hello\` with \`{ token, name }\` and an ack callback. The ack is \`{ ok: true, playerId }\` once seated (\`{ ok: false, error: "needs-name" }\` if a new token sends no name).
+- Server -> client: a \`state\` event sent to EVERY connected socket whenever anyone joins, leaves or anything changes. Its payload is an object that always includes \`players\`: an array with one entry \`{ id, name, ... }\` per seated player (everyone, not just you), plus \`you\` (your playerId) and \`hostId\`. Every phone must show everyone else who joined.
+- A wrong or missing ROOM_KEY must be refused at the handshake.
+The starter already does all of this; extend the state payload with your game's fields rather than replacing it.
+
 ## Done means
 \`npm run selftest\` exits 0 and \`npm start\` serves the game. Do not start a long-running server yourself at the end; the platform starts it.
 `.trim();
+
+
+/**
+ * Platform-owned acceptance check, written fresh into the kit at check time (the build agent
+ * can't edit it). Starts the game on its own port, seats 3 players with different tokens, and
+ * requires each player's latest state to list all 3. A 4th socket with a wrong key must be refused.
+ */
+export const ACCEPTANCE_SCRIPT = String.raw`
+import { spawn } from "node:child_process";
+import { io } from "socket.io-client";
+
+const PORT = 8090, KEY = "acceptance-key-123";
+const server = spawn("node", ["server.js"], { cwd: process.argv[2], env: { ...process.env, PORT: String(PORT), ROOM_KEY: KEY, HOME_URL: "", RESULTS_URL: "" }, stdio: ["ignore", "inherit", "inherit"] });
+const fail = (msg) => { console.error("ACCEPTANCE FAIL: " + msg); server.kill(); process.exit(1); };
+const timer = setTimeout(() => fail("timed out after 25s"), 25000);
+const url = "http://127.0.0.1:" + PORT;
+
+async function up() {
+  for (let i = 0; i < 40; i++) { try { if ((await fetch(url + "/healthz")).ok) return; } catch {} await new Promise((r) => setTimeout(r, 250)); }
+  fail("/healthz never answered");
+}
+
+function player(n) {
+  return new Promise((resolve) => {
+    const s = io(url, { auth: { k: KEY }, transports: ["polling", "websocket"], forceNew: true });
+    const p = { name: "Tester" + n, latest: null, socket: s };
+    s.on("state", (st) => { p.latest = st; });
+    s.on("connect_error", (e) => fail(p.name + " could not connect: " + e.message));
+    s.on("connect", () => s.emit("hello", { token: "acceptance-token-" + n + "-abcdef", name: p.name }, (ack) => {
+      if (!ack || ack.ok !== true || !ack.playerId) fail(p.name + " hello ack was " + JSON.stringify(ack));
+      p.id = ack.playerId; resolve(p);
+    }));
+  });
+}
+
+await up();
+const ps = [];
+for (let n = 1; n <= 3; n++) ps.push(await player(n));
+const names = ps.map((p) => p.name);
+const deadline = Date.now() + 5000;
+for (;;) {
+  const ok = ps.every((p) => {
+    const list = p.latest && Array.isArray(p.latest.players) ? p.latest.players : null;
+    return list && names.every((nm) => list.some((x) => x && x.name === nm));
+  });
+  if (ok) break;
+  if (Date.now() > deadline) fail("players don't all see each other. Latest states: " + JSON.stringify(ps.map((p) => ({ player: p.name, players: p.latest && p.latest.players }))).slice(0, 1500));
+  await new Promise((r) => setTimeout(r, 200));
+}
+const bad = io(url, { auth: { k: "wrong-key" }, transports: ["polling"], forceNew: true });
+await new Promise((resolve) => {
+  bad.on("connect", () => fail("a socket with the wrong room key was accepted"));
+  bad.on("connect_error", () => resolve());
+  setTimeout(resolve, 3000);
+});
+console.log("ACCEPTANCE PASS: 3 players see each other; wrong key refused");
+clearTimeout(timer); for (const p of ps) p.socket.close(); bad.close(); server.kill(); process.exit(0);
+`;
