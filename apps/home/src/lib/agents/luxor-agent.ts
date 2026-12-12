@@ -1,5 +1,6 @@
 // Luxor agent: takes the Linq agent's game spec, builds the game inside a Luxor sandbox with
-// headless Claude Code, checks it, starts it, exposes its port, and returns the public URL.
+// OpenAI's Codex CLI (`codex exec`, preinstalled on Luxor's base image), checks it, starts it,
+// exposes its port, and returns the public URL.
 //
 // Two builders behind one interface:
 //  - LuxorGameBuilder (GAME_BUILDER=luxor): the real thing.
@@ -64,9 +65,10 @@ class LocalGameBuilder implements GameBuilder {
 
 // ---- Luxor -------------------------------------------------------------------------------
 
+// Codex has no spend cap flag; the wall-clock timeout is the cost backstop.
 const BUILD_TIMEOUT_MS = Number(process.env.BUILD_TIMEOUT_MS ?? 12 * 60_000);
-const BUILD_BUDGET_USD = process.env.BUILD_BUDGET_USD ?? "4";
-const BUILD_MODEL = process.env.BUILD_MODEL ?? "claude-opus-5-5";
+/** Empty = Codex's default model. */
+const BUILD_MODEL = process.env.BUILD_MODEL ?? "";
 
 function sh(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`;
@@ -88,9 +90,9 @@ class LuxorGameBuilder implements GameBuilder {
       memoryMb: 4096,
       tags: ["gamenight", "room"],
       metadata: { roomId: ctx.roomId },
-      // Transparent injection: the VM only ever sees the placeholder secrets://ANTHROPIC_API_KEY;
-      // Luxor swaps in the real key on matching requests to the Anthropic API, outside the VM.
-      secretPolicies: [process.env.LUXOR_SECRET_POLICY ?? "anthropic"],
+      // Transparent injection: the VM only ever sees the placeholder secrets://OPENAI_API_KEY;
+      // Luxor swaps in the real key on matching requests to api.openai.com, outside the VM.
+      secretPolicies: [process.env.LUXOR_SECRET_POLICY || "openai"],
     });
 
     try {
@@ -101,6 +103,8 @@ class LuxorGameBuilder implements GameBuilder {
 
       // Fresh working copy of the starter (deps already installed in the snapshot).
       await session.writeFile(`${KIT_DIR}/CONTRACT.md`, BUILD_CONTRACT);
+      // Codex reads AGENTS.md from the working directory automatically.
+      await session.writeFile(`${KIT_DIR}/AGENTS.md`, BUILD_CONTRACT);
       const prep = await run(`rm -rf ${GAME_DIR} && cp -r ${KIT_DIR} ${GAME_DIR}`);
       if (!prep.ok) throw new Error(`prep failed: ${prep.out.slice(-500)}`);
       await session.writeFile(
@@ -108,22 +112,25 @@ class LuxorGameBuilder implements GameBuilder {
         `# Build this game: ${spec.title}\n\n${spec.buildPrompt}\n\nTheme: ${spec.theme ?? "(none)"}\nTarget length: about ${spec.estMinutes} minutes.\n\nFollow CONTRACT.md exactly. Done = \`npm run selftest\` passes.\n`,
       );
 
-      const claudeEnv = { ANTHROPIC_API_KEY: "secrets://ANTHROPIC_API_KEY" };
-      const claude = (prompt: string, cont = false) =>
+      // The VM is the sandbox, so Codex's own sandbox/approvals are bypassed (as its docs intend
+      // for externally sandboxed environments).
+      // `codex exec` reads CODEX_API_KEY (OPENAI_API_KEY alone sends no auth header).
+      const codexEnv = { CODEX_API_KEY: "secrets://OPENAI_API_KEY", OPENAI_API_KEY: "secrets://OPENAI_API_KEY" };
+      const codex = (prompt: string) =>
         run(
-          `cd ${GAME_DIR} && claude -p ${sh(prompt)}${cont ? " --continue" : ""} --dangerously-skip-permissions --output-format json --model ${BUILD_MODEL} --max-budget-usd ${BUILD_BUDGET_USD}`,
-          { timeoutMs: BUILD_TIMEOUT_MS, env: claudeEnv },
+          `cd ${GAME_DIR} && codex exec --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox -C ${GAME_DIR}${BUILD_MODEL ? ` -m ${sh(BUILD_MODEL)}` : ""} ${sh(prompt)} < /dev/null`,
+          { timeoutMs: BUILD_TIMEOUT_MS, env: codexEnv },
         );
 
       onProgress("building");
-      const built = await claude("Read CONTRACT.md and BUILD_PROMPT.md, then build the game. Run `npm run selftest` and fix problems until it passes.");
+      const built = await codex("Read AGENTS.md (the build contract) and BUILD_PROMPT.md, then build the game. Run `npm run selftest` and fix problems until it passes.");
       if (!built.ok) throw new Error(`build agent failed: ${built.out.slice(-800)}`);
 
       onProgress("testing");
       let test = await run(`cd ${GAME_DIR} && RESULTS_FILE=${GAME_DIR}/selftest-results.json timeout 180 npm run selftest`, { timeoutMs: 200_000 });
       if (!test.ok) {
         // One repair pass with the failure in hand.
-        await claude(`\`npm run selftest\` failed when the platform ran it. Fix the game so it passes. Output tail:\n${test.out.slice(-3000)}`, true);
+        await codex(`The game in this directory was built for BUILD_PROMPT.md under AGENTS.md, but \`npm run selftest\` failed when the platform ran it. Fix the game so it passes. Output tail:\n${test.out.slice(-3000)}`);
         test = await run(`cd ${GAME_DIR} && timeout 180 npm run selftest`, { timeoutMs: 200_000 });
         if (!test.ok) throw new Error(`selftest failed: ${test.out.slice(-800)}`);
       }

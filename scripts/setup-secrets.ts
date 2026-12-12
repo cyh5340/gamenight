@@ -1,7 +1,7 @@
 // One-time (idempotent) Luxor setup for the build agent:
-//  - saves ANTHROPIC_API_KEY from .env as a Luxor workspace secret
-//  - creates the request policy (LUXOR_SECRET_POLICY, default "anthropic") that lets sandboxes
-//    send secrets://ANTHROPIC_API_KEY to api.anthropic.com; Luxor swaps in the real key outside the VM
+//  - saves OPENAI_API_KEY from .env as a Luxor workspace secret
+//  - creates the request policy (LUXOR_SECRET_POLICY, default "openai") that lets sandboxes
+//    send secrets://OPENAI_API_KEY to api.openai.com; Luxor swaps in the real key outside the VM
 //   pnpm setup:secrets
 
 import { existsSync } from "node:fs";
@@ -10,10 +10,10 @@ import { LuxorSandbox, WorkspaceClient, type SecretRequestRule } from "@luxorai/
 
 const envFile = resolve(import.meta.dirname, "../.env");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
-const key = process.env.ANTHROPIC_API_KEY;
-if (!key) throw new Error("ANTHROPIC_API_KEY is empty in .env");
-const policyName = process.env.LUXOR_SECRET_POLICY || "anthropic";
-const SECRET = "ANTHROPIC_API_KEY";
+const SECRET = "OPENAI_API_KEY";
+const key = process.env[SECRET];
+if (!key) throw new Error(`${SECRET} is empty in .env`);
+const policyName = process.env.LUXOR_SECRET_POLICY || "openai";
 
 const me = await new LuxorSandbox().whoAmI();
 const ws = new WorkspaceClient({ workspaceId: me.ownerId });
@@ -25,13 +25,13 @@ try {
     await ws.secrets.update(existing.id, { expectedRevision: existing.revision, value });
     console.log(`updated secret ${SECRET}`);
   } else {
-    await ws.secrets.create(SECRET, value, { description: "Game Night build agent (Claude Code)" });
+    await ws.secrets.create(SECRET, value, { description: "Game Night build agent (Codex CLI)" });
     console.log(`created secret ${SECRET}`);
   }
 
-  // Claude Code sends the key as x-api-key; allow Authorization too in case it uses a bearer header.
-  const rules: SecretRequestRule[] = ["x-api-key", "Authorization"].map((header) => ({
-    origin: "https://api.anthropic.com",
+  // OpenAI takes the key as "Authorization: Bearer <key>"; the client supplies "Bearer ".
+  const rules: SecretRequestRule[] = ["Authorization"].map((header) => ({
+    origin: "https://api.openai.com",
     methods: ["GET", "POST"],
     pathPrefix: "/",
     header,

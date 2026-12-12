@@ -199,12 +199,13 @@ const serverEnv: Record<string, string | undefined> = {
   LINQ_WEBHOOK_SECRET: env.LINQ_WEBHOOK_SECRET,
   LINQ_BASE_URL: env.LINQ_BASE_URL,
   LUXOR_API_KEY: env.LUXOR_API_KEY,
-  ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
+  OPENAI_API_KEY: env.OPENAI_API_KEY,
+  LLM_MODEL: env.LLM_MODEL,
+  LLM_BASE_URL: env.LLM_BASE_URL,
   ROOM_SNAPSHOT_ID: env.ROOM_SNAPSHOT_ID,
   GAME_BUILDER: env.GAME_BUILDER,
   LUXOR_SECRET_POLICY: env.LUXOR_SECRET_POLICY,
   BUILD_MODEL: env.BUILD_MODEL,
-  BUILD_BUDGET_USD: env.BUILD_BUDGET_USD,
   BUILD_TIMEOUT_MS: env.BUILD_TIMEOUT_MS,
   ROOM_MAX_DURATION_MS: env.ROOM_MAX_DURATION_MS,
   ADMIN_TOKEN: env.ADMIN_TOKEN,
@@ -272,7 +273,7 @@ console.log("  ✓ healthy");
 // Can the home sandbox reach what it needs? (Restricted networks block most domains.)
 const reach = await run(
   session,
-  `for u in https://api.linqapp.com/api/partner/v3/chats https://api.anthropic.com/v1/models ${PUBLIC_URL}/api/health; do printf '%s %s\\n' "$(curl -s -o /dev/null -m 8 -w '%{http_code}' $u || echo ERR)" $u; done`,
+  `for u in https://api.linqapp.com/api/partner/v3/chats https://api.openai.com/v1/models ${PUBLIC_URL}/api/health; do printf '%s %s\\n' "$(curl -s -o /dev/null -m 8 -w '%{http_code}' $u || echo ERR)" $u; done`,
 );
 console.log("  outbound from the sandbox (any HTTP code = reachable; 000/ERR = blocked):");
 for (const line of reach.split("\n")) console.log(`    ${line}`);

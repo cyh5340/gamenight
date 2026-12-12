@@ -1,10 +1,12 @@
 // Linq agent: lives on the chat side. Decides what game this group should get and writes
-// the build prompt for the Luxor agent, within the Luxor sandbox's limits.
+// the build prompt for the Luxor agent, within the Luxor sandbox's limits. Uses the OpenAI
+// Responses API with a strict JSON schema (structured output).
 //
 // Privacy: it never sees chat history. Its only inputs are what someone typed after /play,
 // rough group size, and titles of this group's recent games (so it doesn't repeat itself).
 
-import Anthropic from "@anthropic-ai/sdk";
+import OpenAI from "openai";
+import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import { SANDBOX_LIMITS } from "./contract";
 
@@ -45,11 +47,15 @@ ${SANDBOX_LIMITS}
 
 If the request asks for something outside the limits (e.g. a real-time shooter, voice, pulling in web content), keep its spirit and turn it into something that fits. Write the buildPrompt for an expert engineer: specific rules and numbers, not vibes.`;
 
-let client: Anthropic | null = null;
+let client: OpenAI | null = null;
+
+/** OpenAI by default; LLM_BASE_URL points it at any OpenAI-compatible endpoint (e.g. Nebius). */
+const MODEL = process.env.LLM_MODEL || "gpt-5.5";
 
 export async function designGame(input: DesignInput): Promise<GameSpec> {
-  if (!process.env.ANTHROPIC_API_KEY) return devSpec(input);
-  client ??= new Anthropic();
+  const apiKey = process.env.LLM_API_KEY || process.env.OPENAI_API_KEY;
+  if (!apiKey) return devSpec(input);
+  client ??= new OpenAI({ apiKey, baseURL: process.env.LLM_BASE_URL || undefined });
 
   const request = [
     `Request: ${input.idea ? `"${input.idea}"` : "(no idea given: surprise them)"}`,
@@ -58,21 +64,14 @@ export async function designGame(input: DesignInput): Promise<GameSpec> {
     `Local time: ${input.localTime}`,
   ].join("\n");
 
-  const response = await client.beta.messages.create({
-    model: "claude-opus-5-5",
-    max_tokens: 16000,
-    // On a safety-classifier decline, retry server-side on Anthropic's recommended model.
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-    output_config: { effort: "medium", format: { type: "json_schema", schema: z.toJSONSchema(GameSpecSchema) } },
-    system: SYSTEM,
-    messages: [{ role: "user", content: request }],
+  const response = await client.responses.parse({
+    model: MODEL,
+    instructions: SYSTEM,
+    input: request,
+    text: { format: zodTextFormat(GameSpecSchema, "game_spec") },
   });
-
-  if (response.stop_reason === "refusal") throw new Error("Game design request was declined");
-  const text = response.content.find((b) => b.type === "text");
-  if (!text || text.type !== "text") throw new Error(`No design returned (stop_reason=${response.stop_reason})`);
-  const spec = GameSpecSchema.parse(JSON.parse(text.text));
+  const spec = response.output_parsed;
+  if (!spec) throw new Error(`No game design returned (status=${response.status})`);
   return { ...spec, title: spec.title.slice(0, 40), tagline: spec.tagline.slice(0, 120) };
 }
 
@@ -82,7 +81,7 @@ function devSpec(input: DesignInput): GameSpec {
     title: "Who Said It?",
     tagline: "Write anonymous hot takes, then guess who wrote what.",
     theme: input.idea || "Holiday hot take",
-    buildPrompt: "(dev mode: no ANTHROPIC_API_KEY, so the local builder serves the built-in Who Said It? game)",
+    buildPrompt: "(dev mode: no OPENAI_API_KEY, so the local builder serves the built-in Who Said It? game)",
     estMinutes: 10,
   };
 }

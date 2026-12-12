@@ -1,5 +1,5 @@
 // Builds the Luxor snapshot every generated game starts from:
-// base image (Node 24 + Claude Code preinstalled) + the starter kit with node_modules installed.
+// base image (Node 24 + OpenAI Codex CLI preinstalled) + the starter kit with node_modules installed.
 // Prints ROOM_SNAPSHOT_ID for the home server's environment.
 //
 //   pnpm snapshot:builder      (reads LUXOR_API_KEY from .env)

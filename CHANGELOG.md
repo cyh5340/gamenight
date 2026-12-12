@@ -1,5 +1,11 @@
 # Changelog
 
+## OpenAI + first live Luxor build (2026-12-12)
+
+- Switched both agents to OpenAI: the Linq agent uses the Responses API with a zod/strict JSON schema (`LLM_MODEL`, default `gpt-5.5`; `LLM_BASE_URL` for OpenAI-compatible endpoints). The Luxor agent runs `codex exec` (Codex CLI 0.154.0 on Luxor's base image) with `CODEX_API_KEY=secrets://OPENAI_API_KEY` via Luxor transparent injection. Contract also written as AGENTS.md.
+- First real end to end on Luxor: design 54s, Codex build ~3 min, self-test 23s, deploy ~1s. The live game was verified externally (health, page, keyed socket join, WebSocket upgrade through the preview URL).
+- Home deployed to a sticky sandbox under systemd; Linq webhook registered. 1:1 texts work like group chats (`/play` or "play").
+
 ## Deploy tooling (2026-12-12)
 
 - `pnpm deploy:home`: sticky Luxor home sandbox, uploads `git archive HEAD`, installs and builds, persistent preview URL as `PUBLIC_URL`, Linq webhook create/update with the signing secret captured into `.env`, systemd service, public health check, outbound reachability report.

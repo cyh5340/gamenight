@@ -10,7 +10,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.20.0",
     "@chat-adapter/state-memory": "4.48.0",
     "@gamenight/shared": "workspace:*",
     "@linqapp/chat-sdk-adapter": "0.6.0",
@@ -18,6 +17,7 @@
     "@luxorai/sandbox": "1.12.0",
     "chat": "4.48.0",
     "next": "^16.2.3",
+    "openai": "^7.73.0",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "standardwebhooks": "^1.0.0",

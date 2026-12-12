@@ -17,7 +17,7 @@ try {
   const s = session as unknown as { networkMode?: string; networkRestrictionReason?: string };
   console.log(`network mode: ${s.networkMode ?? "unknown"}${s.networkRestrictionReason ? ` (${s.networkRestrictionReason})` : ""}`);
   const res = await session.exec("bash", {
-    args: ["-lc", `for u in https://api.linqapp.com https://api.anthropic.com https://registry.npmjs.org https://example.com; do printf '%s %s\\n' "$(curl -s -o /dev/null -m 8 -w '%{http_code}' $u || echo ERR)" $u; done; node --version; claude --version`],
+    args: ["-lc", `for u in https://api.linqapp.com https://api.openai.com https://registry.npmjs.org https://example.com; do printf '%s %s\\n' "$(curl -s -o /dev/null -m 8 -w '%{http_code}' $u || echo ERR)" $u; done; node --version; codex --version`],
     timeoutMs: 60_000,
   });
   console.log("reachability (000/ERR = blocked):");
