@@ -91,6 +91,7 @@ export interface WsiView {
   phase: WsiPhase;
   theme: string;
   deadline: number | null;
+  timing: TimingSettings;
   rules: typeof WSI_RULES;
   you: { id: string; name: string; isHost: boolean; lines: { id: string; text: string }[] } | null;
   players: {
@@ -447,6 +448,7 @@ export function viewWhoSaidIt(s: WsiState, playerId: string | null): WsiView {
     phase: s.phase,
     theme: s.theme,
     deadline: s.deadline,
+    timing: s.timing,
     rules: WSI_RULES,
     you: me
       ? {
