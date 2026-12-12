@@ -127,15 +127,13 @@ await run(
     `rm -rf ${release} && mkdir -p ${release} ${HOME}/gamenight-data`,
     `tar -xzf ${HOME}/deploy-${sha}.tgz -C ${release} && rm ${HOME}/deploy-${sha}.tgz`,
     `cd ${release}`,
-    // The repo pins pnpm 12 (packageManager); the base image ships pnpm 10.
-    `[ "$(pnpm -v 2>/dev/null)" = "12.29.0" ] || npm install -g pnpm@12.29.0 >/dev/null`,
     `pnpm install --frozen-lockfile`,
     `pnpm --filter @gamenight/home build`,
     `ln -sfn ${release} ${HOME}/app`,
   ].join(" && "),
   { timeoutMs: 900_000 },
 );
-// systemd doesn't load nvm, so bake the toolchain's bin dir into the unit's PATH.
+// systemd doesn't load nvm, so bake node's absolute path into the unit (pnpm isn't needed at runtime).
 const nodeBin = await run(session, "dirname \"$(command -v node)\"");
 
 // ---- 3. public URL --------------------------------------------------------------------------
@@ -236,7 +234,7 @@ User=tenki
 WorkingDirectory=${HOME}/app/apps/home
 EnvironmentFile=${HOME}/gamenight.env
 Environment=PATH=${nodeBin}:/usr/local/bin:/usr/bin:/bin
-ExecStart=${nodeBin}/pnpm exec next start -H 0.0.0.0 -p ${PORT}
+ExecStart=${nodeBin}/node node_modules/next/dist/bin/next start -H 0.0.0.0 -p ${PORT}
 Restart=always
 RestartSec=3
 
