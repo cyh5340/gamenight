@@ -48,9 +48,11 @@ async function handle(thread: Thread, message: Message): Promise<void> {
   recordInbound(chatId, message.author.userId);
 
   if (thread.isDM) {
-    // Game Night lives in group chats. Keep DMs to a single helpful reply.
-    if (parseCommand(message.text)?.type === "optout") return;
-    await sendText(chatId, "Hi! I work in group chats 🎄 Add this number to your friends' group and type /play.");
+    // 1:1 texts work too: any command runs as in a group; "play" alone starts a game;
+    // anything else gets one short pointer.
+    const dmCmd = parseCommand(message.text) ?? (/^(play|game|go)\b/i.test(message.text.trim()) ? parseCommand("/play") : null);
+    if (dmCmd) return run(chatId, dmCmd);
+    await sendText(chatId, "Hey! 🎄 Text /play and I'll build you a party game to play with friends. Add me to a group chat to play together.");
     return;
   }
 
