@@ -1,8 +1,9 @@
-export type GameKind = "who-said-it" | "most-likely-to";
+export type GameKind = "who-said-it" | "most-likely-to" | "generated";
 
 export const GAME_TITLES: Record<GameKind, string> = {
   "who-said-it": "Who Said It?",
   "most-likely-to": "Most Likely To",
+  generated: "Game Night",
 };
 
 export interface Player {

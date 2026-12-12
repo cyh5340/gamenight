@@ -1,0 +1,4 @@
+node_modules/
+selftest-results.json
+state.json
+server.log

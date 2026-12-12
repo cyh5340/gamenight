@@ -1,6 +1,5 @@
 import { ImageResponse } from "next/og";
-import { GAME_TITLES, type GameKind } from "@gamenight/shared";
-import { getGameBySlug } from "@/lib/games";
+import { displayTitle, getGameBySlug } from "@/lib/games";
 
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
@@ -9,7 +8,7 @@ export const alt = "Game Night";
 export default async function Image({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const game = getGameBySlug(slug);
-  const title = game ? (GAME_TITLES[game.kind as GameKind] ?? "Game Night") : "Game Night";
+  const title = game ? displayTitle(game) : "Game Night";
   const sub = game?.status === "finished" ? "Results are in" : "Tap to play on your phone";
   return new ImageResponse(
     (

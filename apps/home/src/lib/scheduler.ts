@@ -72,7 +72,7 @@ export function groupsToNudge(now: number): GroupRow[] {
        WHERE g.nudges_muted = 0 AND g.opted_out = 0 AND g.is_fake = 0
          AND g.last_activity_at IS NOT NULL AND g.last_activity_at < ?
          AND (g.last_nudge_at IS NULL OR (g.last_nudge_at < ? AND g.last_activity_at > g.last_nudge_at))
-         AND NOT EXISTS (SELECT 1 FROM games WHERE group_id = g.id AND status IN ('scheduled','starting','live'))`,
+         AND NOT EXISTS (SELECT 1 FROM games WHERE group_id = g.id AND status IN ('scheduled','designing','building','live'))`,
     )
     .all(now - config.nudgeAfterDays * DAY, now - config.nudgeEveryDays * DAY) as unknown as GroupRow[];
 }

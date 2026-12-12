@@ -12,6 +12,8 @@
     "typecheck": "pnpm -r --if-present typecheck"
   },
   "devDependencies": {
+    "@luxorai/sandbox": "1.12.0",
+    "@types/node": "^22.20.8",
     "@types/qrcode-terminal": "^0.12.2",
     "qrcode-terminal": "^0.12.0",
     "tsx": "^4.20.0",

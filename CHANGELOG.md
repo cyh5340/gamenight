@@ -1,5 +1,14 @@
 # Changelog
 
+## Generated games (2026-12-12)
+
+- `/play [idea]` now invents a fresh game every time (replaces the fixed game list).
+- **Linq agent**: Claude (`claude-opus-5-5`, structured JSON output, server-side refusal fallback) designs the game within the Luxor sandbox's limits, using only the /play text, group size and recent titles.
+- **Luxor agent**: restores the builder snapshot, runs headless Claude Code against a build contract and starter kit, requires a bot-played self-test (one repair pass), starts the game, `exposePort`s it and returns the preview URL. Anthropic key via Luxor transparent secret injection only.
+- Starter kit `apps/room/kit`; `scripts/build-builder-snapshot.ts`; `scripts/rooms-cleanup.ts`.
+- Game statuses `designing` → `building` → `live`; `/g/:slug` shows build progress; stale builds fail after 30 min.
+- Local dev builder keeps the fake-chat loop free and offline.
+
 ## M0: local end-to-end (2026-12-12)
 
 - Starting code: unmodified `create-chat-sdk` 0.7.2 scaffold (`apps/home`), disclosed in README.

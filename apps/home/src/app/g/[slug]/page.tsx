@@ -7,10 +7,10 @@
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { GAME_TITLES, type GameKind, type GameSummary } from "@gamenight/shared";
+import type { GameSummary } from "@gamenight/shared";
 import { config } from "@/lib/config";
 import { db } from "@/lib/db";
-import { getGameBySlug, getGroup, leaderboard } from "@/lib/games";
+import { displayTitle, getGameBySlug, getGroup, leaderboard } from "@/lib/games";
 import { formatWhen } from "@/lib/when";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const game = getGameBySlug(slug);
   if (!game) return { title: "Game Night 🎄" };
-  const title = `🎄 Game Night: ${GAME_TITLES[game.kind as GameKind] ?? "Party games"}`;
+  const title = `🎄 Game Night: ${displayTitle(game)}`;
   const summary = summaryOf(game.summary_json);
   const winner = summary?.awards.find((a) => a.key === "winner")?.name;
   const description =
@@ -53,7 +53,7 @@ export default async function GamePage({ params }: Props) {
   const { slug } = await params;
   const game = getGameBySlug(slug);
   if (!game) notFound();
-  const title = GAME_TITLES[game.kind as GameKind] ?? "Game Night";
+  const title = displayTitle(game);
   const summary = summaryOf(game.summary_json);
   const board = leaderboard(game.group_id, getGroup(game.group_id)?.season);
 
@@ -73,18 +73,27 @@ export default async function GamePage({ params }: Props) {
     );
   }
 
-  if (game.status === "scheduled" || game.status === "starting") {
+  if (game.status === "designing" || game.status === "building") {
+    return (
+      <main style={{ textAlign: "center" }}>
+        <meta httpEquiv="refresh" content="5" />
+        <div className="hero">🧑‍🍳</div>
+        <h1>{game.status === "designing" ? "Inventing your game…" : `Building ${title}…`}</h1>
+        <p className="muted">This page turns into the game as soon as it's ready. Usually a few minutes.</p>
+      </main>
+    );
+  }
+
+  if (game.status === "scheduled") {
     const rsvps = (db().prepare("SELECT COUNT(*) AS n FROM rsvps WHERE game_id = ?").get(game.id) as { n: number }).n;
     return (
       <main style={{ textAlign: "center" }}>
-        <meta httpEquiv="refresh" content={game.status === "starting" ? "3" : "30"} />
+        <meta httpEquiv="refresh" content="30" />
         <div className="hero">⏳</div>
-        <h1>{game.status === "starting" ? "Opening the room…" : `Game night ${formatWhen(game.scheduled_for ?? Date.now(), config.defaultTimeZone)}`}</h1>
-        {game.status === "scheduled" && (
-          <p className="muted">
-            {rsvps > 0 ? `${rsvps} in so far. ` : ""}Keep this page open; it turns into the game link when it's time.
-          </p>
-        )}
+        <h1>Game night {formatWhen(game.scheduled_for ?? Date.now(), config.defaultTimeZone)}</h1>
+        <p className="muted">
+          {rsvps > 0 ? `${rsvps} in so far. ` : ""}Keep this page open; it turns into the game link when it's time.
+        </p>
         <Leaderboard rows={board} />
       </main>
     );

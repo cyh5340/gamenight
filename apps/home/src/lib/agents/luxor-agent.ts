@@ -1,0 +1,185 @@
+// Luxor agent: takes the Linq agent's game spec, builds the game inside a Luxor sandbox with
+// headless Claude Code, checks it, starts it, exposes its port, and returns the public URL.
+//
+// Two builders behind one interface:
+//  - LuxorGameBuilder (GAME_BUILDER=luxor): the real thing.
+//  - LocalGameBuilder (default for local dev): no Luxor, no cost; serves the built-in
+//    Who Said It? room so the fake chat and phone testing still work end to end.
+
+import { config } from "../config";
+import { LocalRoomProvider } from "../rooms/local";
+import { BUILD_CONTRACT, GAME_DIR, GAME_PORT, KIT_DIR } from "./contract";
+import type { GameSpec } from "./linq-agent";
+
+export interface BuildContext {
+  roomId: string;
+  roomKey: string;
+  roomSecret: string;
+  resultsUrl: string;
+}
+
+export interface BuiltGame {
+  /** Provider reference used to tear the game down later (Luxor session id, local pid). */
+  ref: string;
+  /** Public URL players open (preview URL from exposePort, or a LAN URL locally). */
+  url: string;
+  provider: "luxor" | "local";
+}
+
+export type Progress = (stage: "building" | "testing" | "deploying", detail?: string) => void;
+
+export interface GameBuilder {
+  build(spec: GameSpec, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame>;
+  destroy(ref: string): Promise<void>;
+}
+
+export async function gameBuilder(): Promise<GameBuilder> {
+  const g = globalThis as typeof globalThis & { __gamenightBuilder?: GameBuilder };
+  g.__gamenightBuilder ??= process.env.GAME_BUILDER === "luxor" ? new LuxorGameBuilder() : new LocalGameBuilder();
+  return g.__gamenightBuilder;
+}
+
+// ---- local (dev) ---------------------------------------------------------------------
+
+class LocalGameBuilder implements GameBuilder {
+  private readonly rooms = new LocalRoomProvider();
+
+  async build(spec: GameSpec, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame> {
+    onProgress("building", "local dev builder: using the built-in game");
+    const handle = await this.rooms.create({
+      roomId: ctx.roomId,
+      kind: "who-said-it",
+      theme: spec.theme,
+      roomSecret: ctx.roomSecret,
+      roomKey: ctx.roomKey,
+      resultsUrl: ctx.resultsUrl,
+    });
+    return { ...handle, provider: "local" };
+  }
+
+  destroy(ref: string): Promise<void> {
+    return this.rooms.destroy(ref);
+  }
+}
+
+// ---- Luxor -------------------------------------------------------------------------------
+
+const BUILD_TIMEOUT_MS = Number(process.env.BUILD_TIMEOUT_MS ?? 12 * 60_000);
+const BUILD_BUDGET_USD = process.env.BUILD_BUDGET_USD ?? "4";
+const BUILD_MODEL = process.env.BUILD_MODEL ?? "claude-opus-5-5";
+
+function sh(s: string): string {
+  return `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
+class LuxorGameBuilder implements GameBuilder {
+  async build(spec: GameSpec, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame> {
+    const { LuxorSandbox, stdoutText, stderrText } = await import("@luxorai/sandbox");
+    const snapshotId = process.env.ROOM_SNAPSHOT_ID;
+    if (!snapshotId) throw new Error("ROOM_SNAPSHOT_ID is not set (run scripts/build-builder-snapshot.ts)");
+
+    const sandbox = new LuxorSandbox(); // LUXOR_API_KEY from env
+    // Max duration is the cost backstop: the sandbox pauses itself even if we never clean up.
+    const session = await sandbox.createAndWait({
+      name: `gamenight-${ctx.roomId}`,
+      snapshotId,
+      maxDurationMs: config.roomMaxDurationMs,
+      cpuCores: 2,
+      memoryMb: 4096,
+      tags: ["gamenight", "room"],
+      metadata: { roomId: ctx.roomId },
+      // Transparent injection: the VM only ever sees the placeholder secrets://ANTHROPIC_API_KEY;
+      // Luxor swaps in the real key on matching requests to the Anthropic API, outside the VM.
+      secretPolicies: [process.env.LUXOR_SECRET_POLICY ?? "anthropic"],
+    });
+
+    try {
+      const run = async (script: string, opts: { timeoutMs?: number; env?: Record<string, string> } = {}) => {
+        const res = await session.exec("bash", { args: ["-lc", script], timeoutMs: opts.timeoutMs ?? 120_000, env: opts.env, maxOutputBytes: 200_000 });
+        return { ok: res.exitCode === 0, out: `${stdoutText(res)}\n${stderrText(res)}`.trim() };
+      };
+
+      // Fresh working copy of the starter (deps already installed in the snapshot).
+      await session.writeFile(`${KIT_DIR}/CONTRACT.md`, BUILD_CONTRACT);
+      const prep = await run(`rm -rf ${GAME_DIR} && cp -r ${KIT_DIR} ${GAME_DIR}`);
+      if (!prep.ok) throw new Error(`prep failed: ${prep.out.slice(-500)}`);
+      await session.writeFile(
+        `${GAME_DIR}/BUILD_PROMPT.md`,
+        `# Build this game: ${spec.title}\n\n${spec.buildPrompt}\n\nTheme: ${spec.theme ?? "(none)"}\nTarget length: about ${spec.estMinutes} minutes.\n\nFollow CONTRACT.md exactly. Done = \`npm run selftest\` passes.\n`,
+      );
+
+      const claudeEnv = { ANTHROPIC_API_KEY: "secrets://ANTHROPIC_API_KEY" };
+      const claude = (prompt: string, cont = false) =>
+        run(
+          `cd ${GAME_DIR} && claude -p ${sh(prompt)}${cont ? " --continue" : ""} --dangerously-skip-permissions --output-format json --model ${BUILD_MODEL} --max-budget-usd ${BUILD_BUDGET_USD}`,
+          { timeoutMs: BUILD_TIMEOUT_MS, env: claudeEnv },
+        );
+
+      onProgress("building");
+      const built = await claude("Read CONTRACT.md and BUILD_PROMPT.md, then build the game. Run `npm run selftest` and fix problems until it passes.");
+      if (!built.ok) throw new Error(`build agent failed: ${built.out.slice(-800)}`);
+
+      onProgress("testing");
+      let test = await run(`cd ${GAME_DIR} && RESULTS_FILE=${GAME_DIR}/selftest-results.json timeout 180 npm run selftest`, { timeoutMs: 200_000 });
+      if (!test.ok) {
+        // One repair pass with the failure in hand.
+        await claude(`\`npm run selftest\` failed when the platform ran it. Fix the game so it passes. Output tail:\n${test.out.slice(-3000)}`, true);
+        test = await run(`cd ${GAME_DIR} && timeout 180 npm run selftest`, { timeoutMs: 200_000 });
+        if (!test.ok) throw new Error(`selftest failed: ${test.out.slice(-800)}`);
+      }
+
+      onProgress("deploying");
+      // Game process gets the room secrets; the build agent never did.
+      const env = {
+        PORT: String(GAME_PORT),
+        ROOM_ID: ctx.roomId,
+        ROOM_KEY: ctx.roomKey,
+        ROOM_SECRET: ctx.roomSecret,
+        HOME_URL: config.internalUrl,
+        RESULTS_URL: ctx.resultsUrl,
+        NODE_ENV: "production",
+      };
+      const exports = Object.entries(env).map(([k, v]) => `${k}=${sh(v)}`).join(" ");
+      const start = await run(
+        `cd ${GAME_DIR} && (env ${exports} setsid nohup npm start > ${GAME_DIR}/server.log 2>&1 &) && for i in $(seq 1 40); do curl -sf localhost:${GAME_PORT}/healthz && exit 0; sleep 0.5; done; tail -50 ${GAME_DIR}/server.log; exit 1`,
+        { timeoutMs: 60_000 },
+      );
+      if (!start.ok) throw new Error(`game failed to start: ${start.out.slice(-800)}`);
+
+      const exposed = await session.exposePort(GAME_PORT, { ttlMs: config.roomMaxDurationMs });
+      // Hostnames include a region; always use what the API returns.
+      const url = exposed.previewUrl.replace(/\/$/, "");
+      await waitForPublicHealth(`${url}/healthz`);
+      return { ref: session.id, url, provider: "luxor" };
+    } catch (e) {
+      await session.close().catch(() => {});
+      throw e;
+    }
+  }
+
+  async destroy(ref: string): Promise<void> {
+    const { LuxorSandbox, SessionNotFoundError } = await import("@luxorai/sandbox");
+    try {
+      const session = await new LuxorSandbox().get(ref);
+      // Terminating deletes the session's preview URLs too (sessions docs).
+      await session.close();
+    } catch (e) {
+      if (e instanceof SessionNotFoundError) return;
+      throw e;
+    }
+  }
+}
+
+async function waitForPublicHealth(url: string): Promise<void> {
+  const until = Date.now() + 60_000;
+  while (Date.now() < until) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      if (res.ok) return;
+    } catch {
+      /* not routable yet */
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  throw new Error(`preview URL never became healthy: ${url}`);
+}

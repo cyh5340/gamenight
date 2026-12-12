@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS games (
   group_id TEXT NOT NULL REFERENCES groups(id),
   kind TEXT NOT NULL,
   theme TEXT,
-  status TEXT NOT NULL,              -- scheduled | starting | live | finished | failed | expired | canceled
+  status TEXT NOT NULL,              -- scheduled | designing | building | live | finished | failed | expired | canceled
   scheduled_for INTEGER,
   rsvp_message_id TEXT,
   room_secret_hash TEXT,
@@ -125,6 +125,7 @@ export function db(): DatabaseSync {
     const file = process.env.DATABASE_FILE ?? join(config.dataDir, "gamenight.sqlite");
     const conn = new DatabaseSync(file);
     conn.exec(SCHEMA);
+    migrate(conn);
     g.__gamenightDb = conn;
   }
   return g.__gamenightDb;
@@ -134,8 +135,16 @@ export function db(): DatabaseSync {
 export function useMemoryDb(): DatabaseSync {
   const conn = new DatabaseSync(":memory:");
   conn.exec(SCHEMA);
+  migrate(conn);
   (globalThis as GlobalWithDb).__gamenightDb = conn;
   return conn;
+}
+
+/** Additive column migrations (SQLite has no ADD COLUMN IF NOT EXISTS). */
+function migrate(conn: DatabaseSync): void {
+  const cols = new Set((conn.prepare("PRAGMA table_info(games)").all() as { name: string }[]).map((c) => c.name));
+  if (!cols.has("title")) conn.exec("ALTER TABLE games ADD COLUMN title TEXT");
+  if (!cols.has("spec_json")) conn.exec("ALTER TABLE games ADD COLUMN spec_json TEXT");
 }
 
 export function tx<T>(fn: () => T): T {
@@ -181,7 +190,10 @@ export interface GameRow {
   group_id: string;
   kind: string;
   theme: string | null;
-  status: "scheduled" | "starting" | "live" | "finished" | "failed" | "expired" | "canceled";
+  status: "scheduled" | "designing" | "building" | "live" | "finished" | "failed" | "expired" | "canceled";
+  /** Title chosen by the Linq agent for a generated game. */
+  title: string | null;
+  spec_json: string | null;
   scheduled_for: number | null;
   rsvp_message_id: string | null;
   room_secret_hash: string | null;

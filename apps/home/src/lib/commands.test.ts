@@ -4,9 +4,8 @@ import { formatWhen, parseWhen } from "./when";
 
 describe("parseCommand", () => {
   it("parses slash commands", () => {
-    expect(parseCommand("/play")).toEqual({ type: "play", kind: "who-said-it", theme: null });
-    expect(parseCommand("/play worst gifts ever")).toEqual({ type: "play", kind: "who-said-it", theme: "worst gifts ever" });
-    expect(parseCommand("/play mlt office party")).toEqual({ type: "play", kind: "most-likely-to", theme: "office party" });
+    expect(parseCommand("/play")).toEqual({ type: "play", idea: null });
+    expect(parseCommand("/play a bluffing game about our ski trip")).toEqual({ type: "play", idea: "a bluffing game about our ski trip" });
     expect(parseCommand("/gamenight fri 9pm")).toEqual({ type: "gamenight", when: "fri 9pm" });
     expect(parseCommand("/scores")).toEqual({ type: "scores" });
     expect(parseCommand("/MUTE")).toEqual({ type: "mute" });

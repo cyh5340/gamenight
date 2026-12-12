@@ -5,10 +5,11 @@ import { formatResults, GAME_TITLES, type GameKind, type GameSummary } from "@ga
 import { config, newSecret } from "./config";
 import { db, memberHash, tx, utcDay, type GameRow, type GroupRow } from "./db";
 import { sendText, sendTextAndLink } from "./messenger";
-import { roomProvider } from "./rooms/provider";
+import { gameBuilder } from "./agents/luxor-agent";
+import { designGame } from "./agents/linq-agent";
 import { formatWhen } from "./when";
 
-const LIVE_STATUSES = ["starting", "live"];
+const BUILD_STALE_MS = 30 * 60_000;
 
 export function gameLink(slug: string): string {
   return `${config.publicUrl}/g/${slug}`;
@@ -54,6 +55,13 @@ export function setOptedOut(chatId: string, optedOut: boolean): void {
 }
 
 // ---- games ---------------------------------------------------------------------------
+//
+// /play hands off between two agents:
+//   Linq agent  (linq-agent.ts)  decides what game this group gets and writes the build prompt
+//   Luxor agent (luxor-agent.ts) builds it in a sandbox, deploys it on an exposed port, returns the URL
+// and then the Linq side shares the stable /g/:slug link in the chat.
+
+const IN_FLIGHT = ["designing", "building", "live"] as const;
 
 export function getGameBySlug(slug: string): GameRow | undefined {
   return db().prepare("SELECT * FROM games WHERE slug = ?").get(slug) as GameRow | undefined;
@@ -65,7 +73,7 @@ export function getGame(id: string): GameRow | undefined {
 
 function activeGame(chatId: string): GameRow | undefined {
   return db()
-    .prepare(`SELECT * FROM games WHERE group_id = ? AND status IN ('starting','live') ORDER BY created_at DESC LIMIT 1`)
+    .prepare(`SELECT * FROM games WHERE group_id = ? AND status IN ('designing','building','live') ORDER BY created_at DESC LIMIT 1`)
     .get(chatId) as GameRow | undefined;
 }
 
@@ -75,76 +83,105 @@ function scheduledGame(chatId: string): GameRow | undefined {
     .get(chatId) as GameRow | undefined;
 }
 
-function insertGame(chatId: string, kind: GameKind, theme: string | null, status: GameRow["status"], scheduledFor: number | null): GameRow {
+function insertGame(chatId: string, idea: string | null, status: GameRow["status"], scheduledFor: number | null): GameRow {
   const id = `r_${newSecret(9)}`;
   const slug = newSecret(8);
   db()
-    .prepare("INSERT INTO games (id, slug, group_id, kind, theme, status, scheduled_for, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(id, slug, chatId, kind, theme, status, scheduledFor, Date.now());
+    .prepare("INSERT INTO games (id, slug, group_id, kind, theme, status, scheduled_for, created_at) VALUES (?, ?, ?, 'generated', ?, ?, ?, ?)")
+    .run(id, slug, chatId, idea, status, scheduledFor, Date.now());
   return getGame(id)!;
 }
 
-/** Spin up a room for an existing game row and mark it live. */
-async function launch(game: GameRow): Promise<GameRow> {
-  const roomSecret = newSecret();
-  const roomKey = newSecret(12);
-  db()
-    .prepare("UPDATE games SET status = 'starting', room_secret_hash = ?, room_key = ? WHERE id = ?")
-    .run(sha256(roomSecret), roomKey, game.id);
-  const provider = await roomProvider();
-  try {
-    const handle = await provider.create({
-      roomId: game.id,
-      kind: game.kind as GameKind,
-      theme: game.theme,
-      roomSecret,
-      roomKey,
-      resultsUrl: gameLink(game.slug),
-    });
-    db()
-      .prepare("UPDATE games SET status = 'live', provider = ?, provider_ref = ?, room_url = ?, started_at = ? WHERE id = ?")
-      .run(provider.name, handle.ref, handle.url, Date.now(), game.id);
-  } catch (e) {
-    db().prepare("UPDATE games SET status = 'failed', error = ? WHERE id = ?").run(String((e as Error).message).slice(0, 500), game.id);
-    throw e;
-  }
-  return getGame(game.id)!;
+export function displayTitle(game: GameRow): string {
+  return game.title ?? GAME_TITLES[game.kind as GameKind] ?? "Game Night";
 }
 
-export async function startGameNow(chatId: string, kind: GameKind, theme: string | null): Promise<void> {
-  if (kind !== "who-said-it") {
-    await sendText(chatId, `${GAME_TITLES[kind]} is coming soon! Starting Who Said It? instead.`);
-    kind = "who-said-it";
+function recentTitles(chatId: string): string[] {
+  return (
+    db()
+      .prepare("SELECT title FROM games WHERE group_id = ? AND title IS NOT NULL ORDER BY created_at DESC LIMIT 5")
+      .all(chatId) as { title: string }[]
+  ).map((r) => r.title);
+}
+
+function groupSize(chatId: string): number {
+  return (db().prepare("SELECT COUNT(*) AS n FROM members WHERE group_id = ?").get(chatId) as { n: number }).n;
+}
+
+function localTime(now: number): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: config.defaultTimeZone, weekday: "long", hour: "numeric", minute: "2-digit" }).format(now);
+}
+
+/**
+ * The whole pipeline for one game row: design (Linq agent) -> build + deploy (Luxor agent) -> share.
+ * Runs in the background; every step is recorded on the row so /g/:slug can show progress.
+ */
+async function generateAndShare(game: GameRow, opts: { rsvps?: number } = {}): Promise<void> {
+  const chatId = game.group_id;
+  const setStatus = (status: GameRow["status"]) => db().prepare("UPDATE games SET status = ? WHERE id = ?").run(status, game.id);
+
+  try {
+    // 1. Linq agent decides the game.
+    db().prepare("UPDATE games SET status = 'designing', started_at = ? WHERE id = ?").run(Date.now(), game.id);
+    const spec = await designGame({
+      idea: game.theme,
+      groupSize: groupSize(chatId),
+      recentTitles: recentTitles(chatId),
+      localTime: localTime(Date.now()),
+    });
+    db().prepare("UPDATE games SET title = ?, spec_json = ? WHERE id = ?").run(spec.title, JSON.stringify(spec), game.id);
+    await sendText(chatId, `🧑‍🍳 Cooking up a custom game: "${spec.title}". ${spec.tagline} Link in a few minutes!`);
+
+    // 2. Luxor agent builds, tests and deploys it.
+    setStatus("building");
+    const roomSecret = newSecret();
+    const roomKey = newSecret(12);
+    db().prepare("UPDATE games SET room_secret_hash = ?, room_key = ? WHERE id = ?").run(sha256(roomSecret), roomKey, game.id);
+    const builder = await gameBuilder();
+    const built = await builder.build(
+      spec,
+      { roomId: game.id, roomKey, roomSecret, resultsUrl: gameLink(game.slug) },
+      (stage, detail) => console.log(`[games] ${game.id} ${stage}${detail ? `: ${detail}` : ""}`),
+    );
+    db()
+      .prepare("UPDATE games SET status = 'live', provider = ?, provider_ref = ?, room_url = ?, started_at = ? WHERE id = ?")
+      .run(built.provider, built.ref, built.url, Date.now(), game.id);
+
+    // 3. Back to the chat with the stable link (never the raw preview URL).
+    const crowd = (opts.rsvps ?? 0) >= 2 ? ` ${opts.rsvps} of you said you're in.` : "";
+    await sendTextAndLink(chatId, `🎮 ${spec.title} is ready!${crowd} Tap to join 👇`, gameLink(game.slug), `start:${game.id}`);
+  } catch (e) {
+    console.error(`[games] generation failed for ${game.id}`, e);
+    db().prepare("UPDATE games SET status = 'failed', error = ? WHERE id = ?").run(String((e as Error).message).slice(0, 1000), game.id);
+    await sendText(chatId, "😵 The game I was building fell apart. Try /play again in a minute?");
   }
-  // Check + insert in one synchronous block so two quick /play messages make one room.
+}
+
+export async function startGameNow(chatId: string, idea: string | null): Promise<void> {
+  // Check + insert in one synchronous block so two quick /play messages make one game.
   const existing = activeGame(chatId);
   if (existing) {
-    await sendTextAndLink(chatId, `A game is already going! Jump in 👇`, gameLink(existing.slug));
+    if (existing.status === "live") {
+      await sendTextAndLink(chatId, "A game is already going! Jump in 👇", gameLink(existing.slug));
+    } else {
+      await sendText(chatId, "Still cooking the last one, hang tight 🧑‍🍳");
+    }
     return;
   }
   const scheduled = scheduledGame(chatId);
-  const game = scheduled
-    ? (db().prepare("UPDATE games SET status = 'starting', theme = COALESCE(?, theme) WHERE id = ?").run(theme, scheduled.id), getGame(scheduled.id)!)
-    : insertGame(chatId, kind, theme, "starting", null);
-  try {
-    await launch(game);
-  } catch (e) {
-    console.error("[games] failed to start room", e);
-    await sendText(chatId, "Hmm, I couldn't open a game room just now. Try /play again in a minute?");
-    return;
-  }
-  const themeLine = game.theme ? ` Theme: "${game.theme}".` : "";
-  await sendTextAndLink(chatId, `🎄 ${GAME_TITLES[kind]} is live!${themeLine} Tap to join 👇`, gameLink(game.slug), `start:${game.id}`);
+  if (scheduled) db().prepare("UPDATE games SET status = 'designing', theme = COALESCE(?, theme) WHERE id = ?").run(idea, scheduled.id);
+  const game = scheduled ? getGame(scheduled.id)! : insertGame(chatId, idea, "designing", null);
+  void generateAndShare(game);
 }
 
 export async function scheduleGameNight(chatId: string, at: number, now = Date.now()): Promise<void> {
   const existing = scheduledGame(chatId);
   if (existing) db().prepare("UPDATE games SET status = 'canceled' WHERE id = ?").run(existing.id);
-  const game = insertGame(chatId, "who-said-it", null, "scheduled", at);
+  const game = insertGame(chatId, null, "scheduled", at);
   const when = formatWhen(at, config.defaultTimeZone, now);
   const res = await sendText(
     chatId,
-    `🎄 Game night ${when}! 👍 this message if you're in. I'll drop the link when it's time.${existing ? " (Replaces the earlier one.)" : ""}`,
+    `🎄 Game night ${when}! 👍 this message if you're in. I'll build you a fresh game and drop the link when it's time.${existing ? " (Replaces the earlier one.)" : ""}`,
   );
   if (res.ok) db().prepare("UPDATE games SET rsvp_message_id = ? WHERE id = ?").run(res.messageId, game.id);
 }
@@ -177,24 +214,15 @@ function rsvpCount(gameId: string): number {
 
 /** Called by the scheduler when a scheduled game night's time arrives. */
 export async function launchScheduled(game: GameRow): Promise<void> {
-  // Claim it first so a slow launch isn't picked up twice by the next tick.
-  const claimed = db().prepare("UPDATE games SET status = 'starting' WHERE id = ? AND status = 'scheduled'").run(game.id);
+  // Claim it first so a slow build isn't picked up twice by the next tick.
+  const claimed = db().prepare("UPDATE games SET status = 'designing' WHERE id = ? AND status = 'scheduled'").run(game.id);
   if (Number(claimed.changes) === 0) return;
   const group = getGroup(game.group_id);
   if (!group || group.opted_out) {
     db().prepare("UPDATE games SET status = 'canceled' WHERE id = ?").run(game.id);
     return;
   }
-  try {
-    await launch(game);
-  } catch (e) {
-    console.error("[games] scheduled launch failed", e);
-    await sendText(game.group_id, "Game night is here but I couldn't open a room 😬 Try /play in a minute.");
-    return;
-  }
-  const n = rsvpCount(game.id);
-  const crowd = n >= 2 ? `${n} of you said you're in. ` : "";
-  await sendTextAndLink(game.group_id, `🎄 It's game night! ${crowd}Tap to join 👇`, gameLink(game.slug), `launch:${game.id}`);
+  void generateAndShare(getGame(game.id)!, { rsvps: rsvpCount(game.id) });
 }
 
 // ---- results ---------------------------------------------------------------------------
@@ -240,8 +268,8 @@ export async function destroyRoom(gameId: string): Promise<void> {
   const game = getGame(gameId);
   if (!game?.provider_ref) return;
   try {
-    const provider = await roomProvider();
-    await provider.destroy(game.provider_ref);
+    const builder = await gameBuilder();
+    await builder.destroy(game.provider_ref);
     db().prepare("UPDATE games SET room_url = NULL WHERE id = ?").run(gameId);
   } catch (e) {
     console.error(`[games] failed to destroy room ${gameId}`, e);
@@ -251,8 +279,12 @@ export async function destroyRoom(gameId: string): Promise<void> {
 /** Rooms past their max duration get torn down even if nobody finished the game. */
 export async function expireRooms(now = Date.now()): Promise<void> {
   const stale = db()
-    .prepare(`SELECT * FROM games WHERE status IN ('starting','live') AND COALESCE(started_at, created_at) < ?`)
+    .prepare(`SELECT * FROM games WHERE status = 'live' AND COALESCE(started_at, created_at) < ?`)
     .all(now - config.roomMaxDurationMs) as unknown as GameRow[];
+  // A build that's been running this long died (e.g. server restart mid-build).
+  db()
+    .prepare(`UPDATE games SET status = 'failed', error = 'build timed out' WHERE status IN ('designing','building') AND COALESCE(started_at, created_at) < ?`)
+    .run(now - BUILD_STALE_MS);
   for (const game of stale) {
     db().prepare("UPDATE games SET status = 'expired', ended_at = ? WHERE id = ?").run(now, game.id);
     await destroyRoom(game.id);
@@ -298,4 +330,4 @@ export function latestGameSlug(chatId: string): string | null {
   return row?.slug ?? null;
 }
 
-export { LIVE_STATUSES };
+export { IN_FLIGHT };

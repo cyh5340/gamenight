@@ -81,14 +81,14 @@ async function run(chatId: string, cmd: Command): Promise<void> {
 
   switch (cmd.type) {
     case "play":
-      return startGameNow(chatId, cmd.kind, cmd.theme);
+      return startGameNow(chatId, cmd.idea);
     case "gamenight": {
       const at = parseWhen(cmd.when, Date.now(), config.defaultTimeZone);
       if (!at) {
         await sendText(chatId, `I couldn't tell when "${cmd.when}" is 🤔 Try /gamenight fri 9pm or /gamenight tomorrow 8.`);
         return;
       }
-      if (at - Date.now() < 10 * 60_000) return startGameNow(chatId, "who-said-it", null);
+      if (at - Date.now() < 10 * 60_000) return startGameNow(chatId, null);
       return scheduleGameNight(chatId, at);
     }
     case "scores": {
