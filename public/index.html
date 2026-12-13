@@ -94,23 +94,22 @@
 
 <script>
   const $ = (id) => document.getElementById(id);
-  fetch('/api/info').then((r) => r.json()).then(({ phone, display }) => {
-    if (!phone) {
-      $('number').textContent = 'number coming soon';
-      $('number').classList.add('missing');
-      $('number').removeAttribute('href');
-      return;
-    }
-    $('number').textContent = display;
-    $('number').href = 'sms:' + phone;
-    $('text').href = 'sms:' + phone + '&body=' + encodeURIComponent('drop');
-    $('actions').hidden = false;
-    $('copy').onclick = async () => {
-      try { await navigator.clipboard.writeText(phone); } catch { prompt('Copy this number:', phone); return; }
-      $('toast').classList.add('show');
-      setTimeout(() => $('toast').classList.remove('show'), 1400);
-    };
-  }).catch(() => { $('number').textContent = 'number unavailable'; });
+  // Number shown on the page (hardcoded here, not read from the server).
+  const phone = '+16507096240';
+  const display = '(650) 709-6240';
+  $('number').textContent = display;
+  $('number').href = 'sms:' + phone;
+  $('text').href = 'sms:' + phone + '&body=' + encodeURIComponent('drop');
+  $('actions').hidden = false;
+  const vcf = ['BEGIN:VCARD', 'VERSION:3.0', 'FN:GC Games', 'N:;GC Games;;;', 'TEL;TYPE=CELL:' + phone, 'URL:' + location.origin, 'END:VCARD', ''].join('\r\n');
+  const save = document.querySelector('a[href="/contact.vcf"]');
+  save.href = URL.createObjectURL(new Blob([vcf], { type: 'text/vcard' }));
+  save.download = 'gc-games.vcf';
+  $('copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(phone); } catch { prompt('Copy this number:', phone); return; }
+    $('toast').classList.add('show');
+    setTimeout(() => $('toast').classList.remove('show'), 1400);
+  };
 </script>
 </body>
 </html>
