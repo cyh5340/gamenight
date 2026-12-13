@@ -1,5 +1,13 @@
 # Changelog
 
+## One VM per chat, paused when idle, chat credits (2026-12-13)
+
+- **Per-chat VMs:** a chat's first game creates its own sticky Luxor VM. Every game that chat plays is built and served inside it (the previous game is stopped first), on one exposed port, so the chat keeps one URL. One-off VMs remain only for library seeding.
+- **Pausing:** a chat VM with nobody connected for 10 min (and no game being set up) is paused, not deleted. Opening a link resumes it. Measured live: pause 2.5s, resume and answering in ~3s, same game process and same URL. Games end after 24h unplayed.
+- **Credits:** a per-chat balance and ledger (`credit_events`). Starter credit for new chats; charges for running time, paused time, re-themes and fresh builds (configurable). Credit is checked before starting a game, and fresh builds need enough for one. At zero, the live game ends, the VM pauses and the chat is told once; after the grace period the VM is deleted. Inactive VMs are deleted after 30 days. `/credits` command and a per-chat credits page `/c/<token>`; an admin grant endpoint (payments next).
+- Fixed: stopping a game used `pkill -f "npm start"`, which matched (and killed) its own shell, so the old game kept the port and a new game silently didn't start. It now uses `[n]pm` patterns and fails loudly if the port is still served. Found by the live test.
+- Tests for metering, starter credit, the out-of-credit → pause → delete flow, top-ups during grace, and idle pausing.
+
 ## Game library: reuse templates, personalized per request (2026-12-13)
 
 - Every fresh build that passes the checks is saved to a **library**: its code (tar.gz, no node_modules) plus its `game.config.json`.

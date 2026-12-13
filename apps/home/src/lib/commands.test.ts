@@ -11,6 +11,8 @@ describe("parseCommand", () => {
     expect(parseCommand("/MUTE")).toEqual({ type: "mute" });
     expect(parseCommand("/unmute")).toEqual({ type: "unmute" });
     expect(parseCommand("/help")).toEqual({ type: "help" });
+    expect(parseCommand("/credits")).toEqual({ type: "credits" });
+    expect(parseCommand("balance")).toEqual({ type: "credits" });
     expect(parseCommand("/whatever")).toBeNull();
     expect(parseCommand("/stop")).toEqual({ type: "stop" });
     expect(parseCommand("/new")).toEqual({ type: "new", idea: null });

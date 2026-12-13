@@ -35,10 +35,27 @@ export const config = {
   roomProvider: (env.ROOM_PROVIDER || "local") as "local" | "luxor",
   /** Rooms clean themselves up after this long, no matter what. */
   roomMaxDurationMs: Number(env.ROOM_MAX_DURATION_MS || 2 * 60 * 60 * 1000),
-  /** Shut a game down after this long with nobody connected. */
+  /** Pause a chat's VM after this long with nobody connected. */
   gameIdleMs: Number(env.GAME_IDLE_MS || 10 * 60 * 1000),
+  /** A game in a chat VM ends after this long with nobody playing it (it's paused meanwhile). */
+  gameKeepMs: Number(env.GAME_KEEP_MS || 24 * 60 * 60 * 1000),
   gameCpu: Number(env.GAME_CPU || 1),
   gameMemoryMb: Number(env.GAME_MEMORY_MB || 2048),
+  /**
+   * What chats are charged, in cents (stored as millicents). Defaults are Luxor list price
+   * with a margin plus measured AI usage; set your own.
+   */
+  pricing: {
+    freeCreditsCents: Number(env.FREE_CREDITS_CENTS || 200),
+    runningPerHourCents: Number(env.PRICE_RUNNING_PER_HOUR_CENTS || 12),
+    pausedPerDayCents: Number(env.PRICE_PAUSED_PER_DAY_CENTS || 5),
+    rethemeCents: Number(env.PRICE_RETHEME_CENTS || 5),
+    freshBuildCents: Number(env.PRICE_FRESH_BUILD_CENTS || 50),
+    /** Days a chat can sit at zero before its VM (and saved games) are deleted. */
+    graceDays: Number(env.CREDIT_GRACE_DAYS || 3),
+    /** Delete a chat's VM after this many days with no games, even with credit left. */
+    inactiveDeleteDays: Number(env.VM_INACTIVE_DELETE_DAYS || 30),
+  },
   limits: {
     /** Any games (re-themed or fresh) one chat may start per rolling 24h. */
     perChatGamesPerDay: Number(env.CHAT_GAMES_PER_DAY || 20),

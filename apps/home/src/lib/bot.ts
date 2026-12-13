@@ -14,6 +14,7 @@ import {
   scoresText,
   setMuted,
   setOptedOut,
+  creditsReply,
   startGameNow,
   stopActiveGame,
 } from "./games";
@@ -129,6 +130,8 @@ async function run(chatId: string, cmd: Command): Promise<void> {
     case "help":
       await sendText(chatId, HELP_TEXT);
       return;
+    case "credits":
+      return creditsReply(chatId);
   }
 }
 

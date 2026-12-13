@@ -12,6 +12,7 @@
 
 import { config } from "../config";
 import { LocalRoomProvider } from "../rooms/local";
+import { getOrCreateChatVm, stopGameInVm } from "../chat-vm";
 import { ACCEPTANCE_SCRIPT, BUILD_CONTRACT, GAME_DIR, GAME_PORT, KIT_DIR } from "./contract";
 import type { GameSpec } from "./linq-agent";
 
@@ -20,6 +21,8 @@ export interface BuildContext {
   roomKey: string;
   roomSecret: string;
   resultsUrl: string;
+  /** Build/run inside this chat's VM. Omitted for one-off VMs (library seeding). */
+  chatId?: string;
   /** Called as soon as the sandbox exists, so a /stop mid-build can tear it down. */
   onStarted?: (ref: string, provider: "luxor" | "local") => void;
 }
@@ -91,9 +94,22 @@ type Session = Awaited<ReturnType<InstanceType<typeof import("@luxorai/sandbox")
 type Run = (script: string, opts?: { timeoutMs?: number; env?: Record<string, string> }) => Promise<{ ok: boolean; out: string }>;
 
 class LuxorGameBuilder implements GameBuilder {
-  /** A small game sandbox from the builder snapshot. Only fresh builds get the OpenAI key policy. */
-  private async open(ctx: BuildContext, withCodex: boolean): Promise<{ session: Session; run: Run }> {
+  /**
+   * Where the game runs: the chat's own VM (current game stopped first; URL already exposed),
+   * or for chat-less work (library seeding) a one-off VM that's closed afterwards.
+   */
+  private async open(ctx: BuildContext, withCodex: boolean): Promise<{ session: Session; run: Run; url: string | null; oneOff: boolean }> {
     const { LuxorSandbox, stdoutText, stderrText } = await import("@luxorai/sandbox");
+    const runner = (session: Session): Run => async (script, opts = {}) => {
+      const res = await session.exec("bash", { args: ["-lc", script], timeoutMs: opts.timeoutMs ?? 120_000, env: opts.env, maxOutputBytes: 200_000 });
+      return { ok: res.exitCode === 0, out: `${stdoutText(res)}\n${stderrText(res)}`.trim() };
+    };
+    if (ctx.chatId) {
+      const { session, url } = await getOrCreateChatVm(ctx.chatId);
+      ctx.onStarted?.(session.id, "luxor");
+      await stopGameInVm(session);
+      return { session, run: runner(session), url, oneOff: false };
+    }
     const snapshotId = process.env.ROOM_SNAPSHOT_ID;
     if (!snapshotId) throw new Error("ROOM_SNAPSHOT_ID is not set (run scripts/build-builder-snapshot.ts)");
     const session = await new LuxorSandbox().createAndWait({
@@ -112,11 +128,7 @@ class LuxorGameBuilder implements GameBuilder {
       ...(withCodex ? { secretPolicies: [process.env.LUXOR_SECRET_POLICY || "openai"] } : {}),
     });
     ctx.onStarted?.(session.id, "luxor");
-    const run: Run = async (script, opts = {}) => {
-      const res = await session.exec("bash", { args: ["-lc", script], timeoutMs: opts.timeoutMs ?? 120_000, env: opts.env, maxOutputBytes: 200_000 });
-      return { ok: res.exitCode === 0, out: `${stdoutText(res)}\n${stderrText(res)}`.trim() };
-    };
-    return { session, run };
+    return { session, run: runner(session), url: null, oneOff: true };
   }
 
   /**
@@ -133,7 +145,7 @@ class LuxorGameBuilder implements GameBuilder {
   }
 
   /** Start the game with its room secrets (never given to the build agent) and expose its port. */
-  private async startAndExpose(session: Session, run: Run, ctx: BuildContext): Promise<string> {
+  private async startAndExpose(session: Session, run: Run, ctx: BuildContext, exposedUrl: string | null): Promise<string> {
     const env = {
       PORT: String(GAME_PORT),
       ROOM_ID: ctx.roomId,
@@ -149,15 +161,15 @@ class LuxorGameBuilder implements GameBuilder {
       { timeoutMs: 60_000 },
     );
     if (!start.ok) throw new Error(`game failed to start: ${start.out.slice(-800)}`);
-    const exposed = await session.exposePort(GAME_PORT, { ttlMs: config.roomMaxDurationMs });
-    // Hostnames include a region; always use what the API returns.
-    const url = exposed.previewUrl.replace(/\/$/, "");
+    // A chat VM's port is exposed once; one-off VMs expose it now. Hostnames include a region,
+    // so always use what the API returns.
+    const url = exposedUrl ?? (await session.exposePort(GAME_PORT, { ttlMs: config.roomMaxDurationMs })).previewUrl.replace(/\/$/, "");
     await waitForPublicHealth(`${url}/healthz`);
     return url;
   }
 
   async build(spec: GameSpec, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame> {
-    const { session, run } = await this.open(ctx, true);
+    const { session, run, url: exposedUrl, oneOff } = await this.open(ctx, true);
     try {
       // Fresh working copy of the starter (deps already installed in the snapshot).
       await session.writeFile(`${KIT_DIR}/CONTRACT.md`, BUILD_CONTRACT);
@@ -208,17 +220,18 @@ class LuxorGameBuilder implements GameBuilder {
       const defaultConfig = packed.ok ? new TextDecoder().decode(await session.readFile(`${GAME_DIR}/game.config.json`)) : undefined;
 
       onProgress("deploying");
-      const url = await this.startAndExpose(session, run, ctx);
+      const url = await this.startAndExpose(session, run, ctx, exposedUrl);
       return { ref: session.id, url, provider: "luxor", buildTokens, archive, defaultConfig };
     } catch (e) {
-      await session.close().catch(() => {});
+      // Never delete a chat's VM over a failed game; its other saved state stays.
+      if (oneOff) await session.close().catch(() => {});
       throw e;
     }
   }
 
   /** Re-theme a saved game: restore its code, drop in a new config, re-check, start. No AI runs. */
   async deployTemplate(archive: Uint8Array, configJson: string, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame> {
-    const { session, run } = await this.open(ctx, false);
+    const { session, run, url: exposedUrl, oneOff } = await this.open(ctx, false);
     try {
       onProgress("building", "re-theming a saved game");
       await session.writeFile("/home/tenki/template.tgz", archive);
@@ -233,10 +246,11 @@ class LuxorGameBuilder implements GameBuilder {
       if (!check.ok) throw new Error(`re-themed game failed ${check.what}: ${check.out.slice(-800)}`);
 
       onProgress("deploying");
-      const url = await this.startAndExpose(session, run, ctx);
+      const url = await this.startAndExpose(session, run, ctx, exposedUrl);
       return { ref: session.id, url, provider: "luxor" };
     } catch (e) {
-      await session.close().catch(() => {});
+      // Never delete a chat's VM over a failed game; its other saved state stays.
+      if (oneOff) await session.close().catch(() => {});
       throw e;
     }
   }

@@ -104,6 +104,17 @@ CREATE TABLE IF NOT EXISTS templates (
   enabled INTEGER NOT NULL DEFAULT 1
 );
 
+-- Credits: every change to a chat's balance, in millicents (1/1000 of a cent). Charges are negative.
+CREATE TABLE IF NOT EXISTS credit_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  group_id TEXT NOT NULL REFERENCES groups(id),
+  at INTEGER NOT NULL,
+  kind TEXT NOT NULL,                -- grant | topup | vm_running | vm_paused | build | retheme | adjust
+  amount INTEGER NOT NULL,           -- millicents, + adds credit, - spends it
+  detail TEXT
+);
+CREATE INDEX IF NOT EXISTS credit_events_group ON credit_events(group_id, at);
+
 CREATE TABLE IF NOT EXISTS chat_kv (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,
@@ -160,6 +171,21 @@ export function useMemoryDb(): DatabaseSync {
 
 /** Additive column migrations (SQLite has no ADD COLUMN IF NOT EXISTS). */
 function migrate(conn: DatabaseSync): void {
+  // One VM per chat, paused when idle, plus the chat's credit balance.
+  const gcols = new Set((conn.prepare("PRAGMA table_info(groups)").all() as { name: string }[]).map((c) => c.name));
+  const addGroup = (name: string, type: string) => {
+    if (!gcols.has(name)) conn.exec(`ALTER TABLE groups ADD COLUMN ${name} ${type}`);
+  };
+  addGroup("vm_ref", "TEXT"); // Luxor session id of the chat's VM
+  addGroup("vm_url", "TEXT"); // its stable public URL (exposed game port)
+  addGroup("vm_state", "TEXT NOT NULL DEFAULT 'none'"); // none | running | paused | deleted
+  addGroup("vm_metered_at", "INTEGER"); // credits charged up to here
+  addGroup("vm_last_active_at", "INTEGER"); // last time someone was connected or a game was set up
+  addGroup("credits", "INTEGER NOT NULL DEFAULT 0"); // millicents
+  addGroup("credits_granted", "INTEGER NOT NULL DEFAULT 0"); // starter credit given (once)
+  addGroup("out_of_credit_at", "INTEGER"); // when the balance first hit zero (for the grace period)
+  addGroup("credit_notice", "TEXT"); // last balance notice sent: low | empty | deleted
+  addGroup("pay_token", "TEXT"); // unguessable id for the chat's credits page
   const cols = new Set((conn.prepare("PRAGMA table_info(games)").all() as { name: string }[]).map((c) => c.name));
   if (!cols.has("title")) conn.exec("ALTER TABLE games ADD COLUMN title TEXT");
   if (!cols.has("spec_json")) conn.exec("ALTER TABLE games ADD COLUMN spec_json TEXT");
@@ -210,6 +236,16 @@ export interface GroupRow {
   opted_out: number;
   season: number;
   is_fake: number;
+  vm_ref: string | null;
+  vm_url: string | null;
+  vm_state: "none" | "running" | "paused" | "deleted";
+  vm_metered_at: number | null;
+  vm_last_active_at: number | null;
+  credits: number;
+  credits_granted: number;
+  out_of_credit_at: number | null;
+  credit_notice: string | null;
+  pay_token: string | null;
 }
 
 export interface TemplateRow {

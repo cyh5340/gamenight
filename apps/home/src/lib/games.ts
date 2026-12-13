@@ -5,6 +5,8 @@ import { formatResults, GAME_TITLES, type GameKind, type GameSummary } from "@ga
 import { config, newSecret } from "./config";
 import { db, memberHash, tx, utcDay, type GameRow, type GroupRow } from "./db";
 import { chatHeadcount, sendText, sendTextAndLink } from "./messenger";
+import { deleteChatVm, pauseChatVm, stopChatGame } from "./chat-vm";
+import { applyCredit, balance, centsToMc, creditCheck, creditsPageUrl, ensureCreditAccount, formatCredits, meterVm } from "./credits";
 import { gameBuilder, type BuiltGame } from "./agents/luxor-agent";
 import { customizeConfig, designGame, planGame } from "./agents/linq-agent";
 import { getTemplate, listTemplates, markTemplateFailed, markTemplateUsed, mergeConfig, readArchive, saveTemplate } from "./library";
@@ -163,7 +165,7 @@ async function generateAndShare(game: GameRow, opts: ShareOptions = {}): Promise
       recentTitles: recentTitles(chatId),
       localTime: localTime(Date.now()),
     };
-    const buildAllowed = opts.seed || freshLimitReason(chatId) === null;
+    const buildAllowed = opts.seed || (freshLimitReason(chatId) === null && creditCheck(chatId).canBuildFresh);
     const catalog = canReuse
       ? listTemplates().map((t) => ({ id: t.id, title: t.title, style: t.style, mechanic: t.mechanic, minPlayers: t.min_players, maxPlayers: t.max_players }))
       : [];
@@ -184,6 +186,8 @@ async function generateAndShare(game: GameRow, opts: ShareOptions = {}): Promise
       roomKey,
       roomSecret,
       resultsUrl: gameLink(game.slug),
+      // Games live in the chat's own VM; library seeds use one-off VMs.
+      chatId: opts.seed ? undefined : chatId,
       onStarted: (ref: string, provider: string) => db().prepare("UPDATE games SET provider = ?, provider_ref = ? WHERE id = ?").run(provider, ref, game.id),
     };
 
@@ -238,6 +242,11 @@ async function generateAndShare(game: GameRow, opts: ShareOptions = {}): Promise
       // Stopped while building: don't post a link, just tear the new sandbox down.
       await builder.destroy(built.ref).catch(() => {});
       return;
+    }
+    if (!opts.seed) {
+      const fresh = getGame(game.id)?.mode === "fresh";
+      const cents = fresh ? config.pricing.freshBuildCents : config.pricing.rethemeCents;
+      applyCredit(chatId, fresh ? "build" : "retheme", -centsToMc(cents), title);
     }
     if (opts.seed) {
       // Saved to the library; nobody will play this copy.
@@ -351,6 +360,11 @@ export async function startGameNow(chatId: string, idea: string | null): Promise
     await sendText(chatId, limited);
     return;
   }
+  ensureCreditAccount(chatId);
+  if (!creditCheck(chatId).canPlay) {
+    await sendTextAndLink(chatId, `🪫 This chat is out of Game Night credit (${formatCredits(balance(chatId))}). Anyone here can top up 👇`, creditsPageUrl(chatId));
+    return;
+  }
   const scheduled = scheduledGame(chatId);
   if (scheduled) db().prepare("UPDATE games SET status = 'designing', theme = COALESCE(?, theme) WHERE id = ?").run(idea, scheduled.id);
   const game = scheduled ? getGame(scheduled.id)! : insertGame(chatId, idea, "designing", null);
@@ -458,9 +472,28 @@ export async function recordResults(gameId: string, presentedSecret: string, sum
   return "ok";
 }
 
+/** Is this game served by its chat's VM (as opposed to an old one-VM-per-game sandbox)? */
+function inChatVm(game: GameRow): boolean {
+  const g = getGroup(game.group_id);
+  return !!g?.vm_ref && game.provider_ref === g.vm_ref;
+}
+
+/**
+ * End a game's process. In a chat VM, only the game process stops (the VM is the chat's and
+ * is paused/deleted separately), and only if no newer game in that chat has taken over the
+ * VM since, e.g. when an old game's results arrive late. Old per-game sandboxes are deleted.
+ */
 export async function destroyRoom(gameId: string): Promise<void> {
   const game = getGame(gameId);
   if (!game?.provider_ref) return;
+  if (inChatVm(game)) {
+    const newer = db()
+      .prepare(`SELECT 1 FROM games WHERE group_id = ? AND id != ? AND created_at > ? AND status IN ('designing','building','live')`)
+      .get(game.group_id, game.id, game.created_at);
+    if (!newer) await stopChatGame(game.group_id);
+    db().prepare("UPDATE games SET room_url = NULL WHERE id = ?").run(gameId);
+    return;
+  }
   try {
     const builder = await gameBuilder();
     await builder.destroy(game.provider_ref);
@@ -472,9 +505,13 @@ export async function destroyRoom(gameId: string): Promise<void> {
 
 /** Rooms past their max duration get torn down even if nobody finished the game. */
 export async function expireRooms(now = Date.now()): Promise<void> {
-  const stale = db()
-    .prepare(`SELECT * FROM games WHERE status = 'live' AND COALESCE(started_at, created_at) < ?`)
-    .all(now - config.roomMaxDurationMs) as unknown as GameRow[];
+  const live = db().prepare(`SELECT * FROM games WHERE status = 'live'`).all() as unknown as GameRow[];
+  const stale = live.filter((game) =>
+    inChatVm(game)
+      ? // Paused with the VM in between; ends after GAME_KEEP_MS without anyone playing.
+        now - (game.last_active_at ?? game.ready_at ?? game.created_at) > config.gameKeepMs
+      : now - (game.started_at ?? game.created_at) > config.roomMaxDurationMs,
+  );
   // A build running this long is hung: fail it, clean up, and tell the chat.
   const hung = db()
     .prepare(`SELECT * FROM games WHERE status IN ('designing','building') AND COALESCE(started_at, created_at) < ?`)
@@ -561,7 +598,10 @@ export async function recoverInFlightGames(now = Date.now()): Promise<void> {
  * have had nobody for GAME_IDLE_MS. Unreachable counts as nobody.
  */
 export async function reapIdleGames(now = Date.now()): Promise<void> {
-  const live = db().prepare(`SELECT * FROM games WHERE status = 'live' AND room_url IS NOT NULL`).all() as unknown as GameRow[];
+  await pauseIdleChatVms(now);
+  const live = (db().prepare(`SELECT * FROM games WHERE status = 'live' AND room_url IS NOT NULL`).all() as unknown as GameRow[]).filter(
+    (game) => !inChatVm(game),
+  );
   await Promise.all(
     live.map(async (game) => {
       let connected = 0;
@@ -582,4 +622,97 @@ export async function reapIdleGames(now = Date.now()): Promise<void> {
       await destroyRoom(game.id);
     }),
   );
+}
+
+async function healthConnected(url: string | null): Promise<number> {
+  if (!url) return 0;
+  try {
+    const res = await fetch(`${url}/healthz`, { signal: AbortSignal.timeout(5000) });
+    return Number(((await res.json()) as { connected?: number }).connected ?? 0);
+  } catch {
+    return 0; // unreachable or no game running: nobody's playing
+  }
+}
+
+/**
+ * Chat VMs with nobody connected for GAME_IDLE_MS get paused (compute stops billing; the
+ * game and its state are kept, and the link wakes it). Never while a game is being set up.
+ */
+export async function pauseIdleChatVms(now = Date.now()): Promise<void> {
+  const running = db().prepare(`SELECT * FROM groups WHERE vm_state = 'running'`).all() as unknown as GroupRow[];
+  await Promise.all(
+    running.map(async (g) => {
+      const busy = db().prepare(`SELECT 1 FROM games WHERE group_id = ? AND status IN ('designing','building')`).get(g.id);
+      if (busy) {
+        db().prepare("UPDATE groups SET vm_last_active_at = ? WHERE id = ?").run(now, g.id);
+        return;
+      }
+      if ((await healthConnected(g.vm_url)) > 0) {
+        db().prepare("UPDATE groups SET vm_last_active_at = ? WHERE id = ?").run(now, g.id);
+        db().prepare("UPDATE games SET last_active_at = ? WHERE group_id = ? AND status = 'live'").run(now, g.id);
+        return;
+      }
+      if (now - (g.vm_last_active_at ?? now) < config.gameIdleMs) return;
+      try {
+        await pauseChatVm(g.id);
+      } catch (e) {
+        console.error(`[games] couldn't pause VM for ${g.id}`, e);
+      }
+    }),
+  );
+}
+
+// ---- credits ---------------------------------------------------------------------------------
+
+/** "/credits": the balance and the chat's credits page. */
+export async function creditsReply(chatId: string): Promise<void> {
+  ensureCreditAccount(chatId);
+  const b = balance(chatId);
+  const vm = getGroup(chatId)?.vm_state;
+  const status = vm === "paused" ? " Your games are asleep (they wake when you open a link)." : "";
+  await sendTextAndLink(chatId, `💳 This chat has ${formatCredits(b)} of Game Night credit.${status} Anyone here can add more 👇`, creditsPageUrl(chatId));
+}
+
+/**
+ * Every minute: charge each chat VM for its time, then act on balances. At zero the live
+ * game ends and the VM pauses (saved games kept); after CREDIT_GRACE_DAYS at zero, or after
+ * VM_INACTIVE_DELETE_DAYS with no games, the VM is deleted. One notice per stage.
+ */
+export async function settleCredits(now = Date.now()): Promise<void> {
+  const chats = db().prepare(`SELECT * FROM groups WHERE vm_state IN ('running','paused')`).all() as unknown as GroupRow[];
+  for (const c of chats) {
+    meterVm(c.id, now);
+    const g = getGroup(c.id)!;
+    const notice = async (stage: "low" | "empty" | "deleted", text: string) => {
+      if (g.credit_notice === stage || g.is_fake) return;
+      db().prepare("UPDATE groups SET credit_notice = ? WHERE id = ?").run(stage, g.id);
+      if (stage === "deleted") await sendText(g.id, text);
+      else await sendTextAndLink(g.id, text, creditsPageUrl(g.id));
+    };
+
+    if (now - (g.vm_last_active_at ?? now) > config.pricing.inactiveDeleteDays * DAY_MS) {
+      await deleteChatVm(g.id);
+      continue;
+    }
+    if (g.credits > 0) {
+      const low = centsToMc(config.pricing.freeCreditsCents) / 4;
+      if (g.credits < low && !g.credit_notice) {
+        await notice("low", `🪫 Heads up: this chat has ${formatCredits(g.credits)} of Game Night credit left. Anyone can top up 👇`);
+      }
+      continue;
+    }
+    if (!g.out_of_credit_at) {
+      db().prepare("UPDATE groups SET out_of_credit_at = ? WHERE id = ?").run(now, g.id);
+      db().prepare("UPDATE games SET status = 'expired', ended_at = ?, error = 'out of credit' WHERE group_id = ? AND status = 'live'").run(now, g.id);
+      await stopChatGame(g.id);
+      await pauseChatVm(g.id).catch((e) => console.error(`[games] pause on empty credit failed for ${g.id}`, e));
+      await notice(
+        "empty",
+        `🪫 This chat is out of Game Night credit, so I've paused your games. Top up within ${config.pricing.graceDays} days to keep them 👇`,
+      );
+    } else if (now - g.out_of_credit_at > config.pricing.graceDays * DAY_MS) {
+      await deleteChatVm(g.id);
+      await notice("deleted", "🧹 Your saved games were cleared after the chat stayed out of credit. Top up any time with /credits, then /play for a fresh start!");
+    }
+  }
 }

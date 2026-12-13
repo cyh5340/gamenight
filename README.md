@@ -42,6 +42,7 @@ Text the bot's number. In a **1:1 chat**, `play` on its own works. In a **group 
 | `/gamenight fri 9pm` | Schedules a game night. 👍 the bot's message to RSVP; the game is built at that time. |
 | `/cancel` | Cancels a scheduled game night. |
 | `/scores` | The chat's season leaderboard. |
+| `/credits` | This chat's Game Night credit, plus a page anyone in the chat can use to top up. |
 | `/mute`, `/unmute` | Turns the "it's been quiet, want a game?" nudges off/on. |
 | `help` or `/help` | Lists the commands. |
 
@@ -105,6 +106,15 @@ Most "AI-made" games are new themes on a handful of mechanics, so Game Night reu
   - **Build:** the idea needs a mechanic the library doesn't have. A full Codex build, which then joins the library.
 - A re-theme that fails its checks falls back to a fresh build; a template that fails 3 times is retired.
 - `pnpm seed:library` builds a starter set of 8 mechanics (catch, dodge, whack-a-mole, stacking, flinging, draw-and-guess, memory match, reaction duel). `pnpm seed:library --status` shows the library and the last 24h of token usage.
+
+### One VM per chat, paused when idle, paid by chat credits
+
+- Each chat gets **its own Luxor VM** on its first game. Every game that chat plays is built and served inside it, one at a time on one port, so the chat keeps **one stable link**.
+- With nobody connected for 10 minutes (and no game being set up), the VM is **paused**: compute stops billing, and the game and its state are kept. Opening a game link **resumes** it in ~2–3 s, measured on Luxor, with the same process and the same URL.
+- **Credits:** every chat has a balance (new chats get starter credit) and a ledger. It's charged for running time, paused time, and each game (re-themed or brand-new; prices are in `.env`). `/credits` shows the balance and a credits page.
+  - At zero: no new games, the live game ends, the VM pauses, and the chat is told once.
+  - After `CREDIT_GRACE_DAYS` at zero (or `VM_INACTIVE_DELETE_DAYS` unused), the VM and its saved games are **deleted**.
+  - Payments aren't wired up yet; `POST /api/admin/credits` grants credit by hand.
 
 ### Links, results, cleanup
 
@@ -209,7 +219,7 @@ pnpm typecheck
 | Stop a game as a player | text `/stop` |
 | Check the server is up | `curl $PUBLIC_URL/api/health` → `{"ok":true,"sha":"<deployed commit>"}` |
 
-**Costs and guards.** At Luxor list price the home sandbox is ~$2/day. Each game sandbox (1 vCPU / 2 GB) is ~$0.08/hour and is shut down when results arrive, on `/stop`, after **10 minutes with nobody connected** (the home server polls each game's `/healthz`), or after 2 hours at most. A measured build used ~2.7k tokens to design and ~48k tokens for Codex to build; each Codex run is also limited to 12 minutes (24 with the repair pass). Fresh Codex builds (the expensive path) are capped by `CHAT_BUILDS_PER_DAY` (default 5 per chat), `MAX_CONCURRENT_BUILDS` (8) and `DAILY_BUILD_CAP` (150 per 24h). Past those limits, `/play` re-themes a library game instead. Any game, re-themed or fresh, is capped by `CHAT_GAMES_PER_DAY` (20) and `MAX_CONCURRENT_STARTS` (30). Over a limit, the bot replies with a friendly message. Every game's design and build token counts are stored in the `games` table.
+**Costs and guards.** At Luxor list price the home sandbox is ~$2/day. Each chat's VM (1 vCPU / 2 GB) is ~$0.08/hour while running and is **paused after 10 minutes with nobody connected** (the home server polls `/healthz`). Paused state counts as Luxor storage ($0.20/GiB-month). A measured build used ~2.7k tokens to design and ~48k tokens for Codex to build; each Codex run is also limited to 12 minutes (24 with the repair pass). Fresh Codex builds (the expensive path) are capped by `CHAT_BUILDS_PER_DAY` (default 5 per chat), `MAX_CONCURRENT_BUILDS` (8) and `DAILY_BUILD_CAP` (150 per 24h). Past those limits, `/play` re-themes a library game instead. Any game, re-themed or fresh, is capped by `CHAT_GAMES_PER_DAY` (20) and `MAX_CONCURRENT_STARTS` (30). Over a limit, the bot replies with a friendly message. Every game's design and build token counts are stored in the `games` table.
 
 ---
 

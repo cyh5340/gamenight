@@ -3,7 +3,7 @@
 
 import { config } from "./config";
 import { db, type GameRow, type GroupRow } from "./db";
-import { expireRooms, launchScheduled, reapIdleGames, recoverInFlightGames } from "./games";
+import { expireRooms, launchScheduled, reapIdleGames, recoverInFlightGames, settleCredits } from "./games";
 import { sendText } from "./messenger";
 
 const TICK_MS = 15_000;
@@ -52,6 +52,7 @@ export async function tick(now = Date.now()): Promise<void> {
     if (now - lastIdleCheck >= IDLE_CHECK_MS) {
       lastIdleCheck = now;
       await reapIdleGames(now);
+      await settleCredits(now);
     }
     if (now - lastNudgeCheck >= NUDGE_CHECK_MS) {
       lastNudgeCheck = now;

@@ -14,6 +14,7 @@ export type Command =
   | { type: "unmute" }
   | { type: "cancel" }
   | { type: "help" }
+  | { type: "credits" }
   /** `keyword`: an exact carrier-style keyword (STOP etc.), which Linq itself also enforces. */
   | { type: "optout"; keyword: boolean };
 
@@ -63,6 +64,11 @@ export function parseCommand(raw: string): Command | null {
       case "help":
       case "gamenighthelp":
         return { type: "help" };
+      case "credits":
+      case "credit":
+      case "balance":
+      case "topup":
+        return { type: "credits" };
       default:
         return null;
     }
@@ -78,6 +84,7 @@ export function parseCommand(raw: string): Command | null {
   if (gn && /\d|tonight|tomorrow|mon|tue|wed|thu|fri|sat|sun/.test(gn[1]!)) return { type: "gamenight", when: gn[1]! };
   if (/^(?:show )?(?:the )?(?:scores|leaderboard|standings)$/.test(lower)) return { type: "scores" };
   if (/^(?:help|commands|menu|what can you do|how does this work)$/.test(lower)) return { type: "help" };
+  if (/^(?:credits?|balance|top ?up)$/.test(lower)) return { type: "credits" };
   return null;
 }
 
@@ -91,6 +98,7 @@ export const HELP_TEXT = [
   "/stop: end the current game · /new: end it and build a different one",
   "/gamenight fri 9pm: schedule one, 👍 the message to RSVP",
   "/scores: season leaderboard",
+  "/credits: this chat's balance; anyone here can top up",
   "/mute or /unmute: quiet-chat nudges",
   "Privacy: I never store your messages. Just counts and the names you type into games.",
 ].join("\n");
