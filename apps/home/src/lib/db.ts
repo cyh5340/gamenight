@@ -205,6 +205,13 @@ function migrate(conn: DatabaseSync): void {
     plays INTEGER NOT NULL DEFAULT 1
   )`);
   conn.exec("CREATE INDEX IF NOT EXISTS saved_games_group ON saved_games(group_id, last_played_at)");
+  // Groups the bot started for someone (/group). Who asked is a keyed hash, never the number.
+  conn.exec(`CREATE TABLE IF NOT EXISTS group_starts (
+    requester TEXT NOT NULL,
+    chat_id TEXT,
+    invited INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  )`);
   // Library: where each game came from, and whether it's baked into the current VM image.
   const tcols = new Set((conn.prepare("PRAGMA table_info(templates)").all() as { name: string }[]).map((c) => c.name));
   const addTemplate = (name: string, type: string) => {

@@ -63,6 +63,12 @@ export const config = {
    * {"free":5,"plus":20,"pro":100}. A chat's saved_games_limit overrides its plan.
    */
   plans: parsePlans(env.PLAN_SAVED_GAMES),
+  /** /group: the bot starts a group for someone. Limits keep it from being used to spam. */
+  groupStarts: {
+    maxInvites: Number(env.GROUP_MAX_INVITES || 8),
+    perPersonPerDay: Number(env.GROUP_STARTS_PER_DAY || 3),
+    defaultCountryCode: env.DEFAULT_COUNTRY_CODE || "1",
+  },
   limits: {
     /** Any games (re-themed or fresh) one chat may start per rolling 24h. */
     perChatGamesPerDay: Number(env.CHAT_GAMES_PER_DAY || 20),

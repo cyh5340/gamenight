@@ -6,7 +6,7 @@
 //  - count outbound messages for metrics (counts only, never content)
 
 import LinqAPIV3 from "@linqapp/sdk";
-import { config } from "./config";
+import { config, FAKE_CHAT } from "./config";
 import { db, utcDay, type GroupRow } from "./db";
 
 let client: LinqAPIV3 | null = null;
@@ -110,5 +110,44 @@ export async function chatHeadcount(chatId: string): Promise<number | null> {
   } catch (e) {
     console.warn(`[messenger] couldn't read participants for ${chatId}`, (e as Error).message);
     return null;
+  }
+}
+
+// ---- groups the bot starts (/group) ----------------------------------------------------------
+
+/** The bot's own number and the other person's handle in a 1:1 chat (from Linq's chat record). */
+export async function dmParticipants(chatId: string): Promise<{ me: string; them: string } | null> {
+  try {
+    const chat = (await linq().chats.retrieve(chatId)) as unknown as { is_group?: boolean; handles: { handle: string; is_me?: boolean }[] };
+    if (chat.is_group) return null;
+    const me = chat.handles.find((h) => h.is_me)?.handle;
+    const them = chat.handles.find((h) => !h.is_me)?.handle;
+    return me && them ? { me, them } : null;
+  } catch (e) {
+    console.warn("[messenger] couldn't read chat participants", (e as Error).message);
+    return null;
+  }
+}
+
+export type CreateGroupResult = { ok: true; chatId: string } | { ok: false; reason: "opted_out" | "rejected" | "error"; detail?: string };
+
+/**
+ * Start a group chat from our line (Linq: POST /v3/chats with several `to` handles). Linq picks
+ * the service per person, so iPhone and Android friends end up in one group. The first message
+ * of a new chat can't contain a link (error 1005), so `text` must be link-free. Never overrides
+ * an opt-out: someone who texted STOP to our line can't be added.
+ */
+export async function createGroupChat(from: string, to: string[], text: string): Promise<CreateGroupResult> {
+  if (FAKE_CHAT) return { ok: false, reason: "error", detail: "not available in the fake chat" };
+  try {
+    const res = await linq().chats.create({ from, to, message: { parts: [{ type: "text", value: text }] } });
+    countOutbound(res.chat.id);
+    return { ok: true, chatId: res.chat.id };
+  } catch (e) {
+    const code = linqErrorCode(e);
+    if (code === 2024) return { ok: false, reason: "opted_out" };
+    const status = (e as { status?: number }).status;
+    console.warn(`[messenger] group create failed (status ${status}, code ${code})`);
+    return { ok: false, reason: status && status >= 400 && status < 500 ? "rejected" : "error", detail: code ? String(code) : undefined };
   }
 }

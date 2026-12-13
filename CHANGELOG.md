@@ -1,5 +1,12 @@
 # Changelog
 
+## /group: the bot starts the group chat (2026-12-13)
+
+- Found in testing: a group someone creates on their phone with mixed iPhone + Android members is an MMS group text ("Text message" on Android), and nothing from it reached our Linq line. RCS-only and iMessage-only groups do arrive.
+- New: text the bot 1:1 `/group 555-123-4567, 555-987-6543` and it starts the group through Linq (`POST /v3/chats` with several `to` handles), which mixes services in one chat (iMessage for iPhones, RCS/SMS for Android).
+- The first message has no link (Linq rejects that, error 1005), says who started the group (last 4 digits) and how to opt out. Opt-outs are never overridden. Limits: 8 friends per group, 3 groups per person per day (`GROUP_MAX_INVITES`, `GROUP_STARTS_PER_DAY`). Who asked is stored only as a keyed hash.
+- Open question for Linq: can the line receive person-created MMS group texts at all?
+
 ## Ghosts, reactions and privacy checkboxes (2026-12-13)
 
 - **Ghosts:** in arcade games every player now sees the others while playing: their character drawn see-through with a name tag (catch, dodge, flap, flick), or their finger for tap/swipe games. Positions go out ~10 times a second as fractions of the screen; the server relays them only during a round, as volatile messages. Purely visual: scoring is unchanged.

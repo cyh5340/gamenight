@@ -109,6 +109,10 @@ Most "AI-made" games are new themes on a handful of mechanics, so Game Night reu
 - Every new game (hand-built, adapted or built) joins the library, and within ~30 min it's **baked into the VM image** (`image.ts`): a new Luxor snapshot with every library game ready to run under `/home/tenki/library/<id>-<hash>/`. Chat VMs created afterwards start with it; older chat VMs get it uploaded when needed.
 - A re-theme that fails its checks falls back to a build (if allowed); a game that fails 3 times is retired. The original Codex-built seeds (mostly single-player designs) are retired in favor of the hand-built games.
 
+### Groups: let the bot start them
+
+A group someone creates on their phone works when it's all-iPhone (iMessage) or all-RCS Android. A mixed iPhone + Android group becomes an MMS group text, which doesn't reach the bot. So the bot can start the group itself: text it 1:1 `/group 555-123-4567, 555-987-6543` and it creates the group through Linq, which mixes iMessage and RCS/SMS in one chat. The first message says who started it and how to opt out (no links, per Linq's first-message rule); opt-outs are never overridden; 8 friends per group and 3 groups per person per day.
+
 ### Seeing each other: ghosts and reactions
 
 In arcade games everyone plays the same seeded round at once, sees a live mini-leaderboard, and sees the other players as see-through **ghosts** with name tags (or their fingers, in tap games), about 10 updates a second. A 😄 button sends emoji reactions to everyone. Each player controls this with checkboxes (⚙️ Settings): show others, let others see me, show reactions. Ghosts never affect scores.
