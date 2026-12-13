@@ -46,6 +46,8 @@ export const config = {
    * with a margin plus measured AI usage; set your own.
    */
   pricing: {
+    /** Replaying a saved game (/games): no AI runs, so free by default. */
+    replayCents: Number(env.PRICE_REPLAY_CENTS || 0),
     freeCreditsCents: Number(env.FREE_CREDITS_CENTS || 200),
     runningPerHourCents: Number(env.PRICE_RUNNING_PER_HOUR_CENTS || 12),
     pausedPerDayCents: Number(env.PRICE_PAUSED_PER_DAY_CENTS || 5),
@@ -56,6 +58,11 @@ export const config = {
     /** Delete a chat's VM after this many days with no games, even with credit left. */
     inactiveDeleteDays: Number(env.VM_INACTIVE_DELETE_DAYS || 30),
   },
+  /**
+   * Plans: how many games a chat can keep in /games. PLAN_SAVED_GAMES is JSON, e.g.
+   * {"free":5,"plus":20,"pro":100}. A chat's saved_games_limit overrides its plan.
+   */
+  plans: parsePlans(env.PLAN_SAVED_GAMES),
   limits: {
     /** Any games (re-themed or fresh) one chat may start per rolling 24h. */
     perChatGamesPerDay: Number(env.CHAT_GAMES_PER_DAY || 20),
@@ -83,4 +90,17 @@ export function requireHashSecret(): string {
 
 export function newSecret(bytes = 24): string {
   return randomBytes(bytes).toString("base64url");
+}
+
+function parsePlans(raw: string | undefined): Record<string, number> {
+  const fallback = { free: 5, plus: 20, pro: 100 };
+  if (!raw) return fallback;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const plans = Object.fromEntries(Object.entries(parsed).filter(([, v]) => Number.isInteger(v) && (v as number) >= 0)) as Record<string, number>;
+    return "free" in plans ? plans : { ...plans, free: fallback.free };
+  } catch {
+    console.warn("[config] PLAN_SAVED_GAMES isn't valid JSON; using defaults");
+    return fallback;
+  }
 }

@@ -186,6 +186,25 @@ function migrate(conn: DatabaseSync): void {
   addGroup("out_of_credit_at", "INTEGER"); // when the balance first hit zero (for the grace period)
   addGroup("credit_notice", "TEXT"); // last balance notice sent: low | empty | deleted
   addGroup("pay_token", "TEXT"); // unguessable id for the chat's credits page
+  addGroup("plan", "TEXT NOT NULL DEFAULT 'free'"); // sets the default saved-games limit (config.plans)
+  addGroup("saved_games_limit", "INTEGER"); // per-chat override of the plan's limit (null = plan default)
+  addGroup("games_menu_at", "INTEGER"); // when /games was last shown (a bare number reply picks from it)
+  // A chat's saved games: every game it made, replayable from /games. The playable copy lives
+  // in the chat's VM (/home/tenki/saved/<id>); config + template rebuild it if that's gone.
+  conn.exec(`CREATE TABLE IF NOT EXISTS saved_games (
+    id TEXT PRIMARY KEY,
+    group_id TEXT NOT NULL REFERENCES groups(id),
+    source_game_id TEXT,
+    title TEXT NOT NULL,
+    tagline TEXT,
+    template_id TEXT,
+    config_json TEXT NOT NULL,
+    art_queries TEXT,
+    created_at INTEGER NOT NULL,
+    last_played_at INTEGER NOT NULL,
+    plays INTEGER NOT NULL DEFAULT 1
+  )`);
+  conn.exec("CREATE INDEX IF NOT EXISTS saved_games_group ON saved_games(group_id, last_played_at)");
   // Library: where each game came from, and whether it's baked into the current VM image.
   const tcols = new Set((conn.prepare("PRAGMA table_info(templates)").all() as { name: string }[]).map((c) => c.name));
   const addTemplate = (name: string, type: string) => {
@@ -210,6 +229,7 @@ function migrate(conn: DatabaseSync): void {
   // fresh = Codex built new code; reuse = a library template with a new config.
   if (!cols.has("mode")) conn.exec("ALTER TABLE games ADD COLUMN mode TEXT");
   if (!cols.has("template_id")) conn.exec("ALTER TABLE games ADD COLUMN template_id TEXT");
+  if (!cols.has("saved_game_id")) conn.exec("ALTER TABLE games ADD COLUMN saved_game_id TEXT"); // its entry in the chat's /games list
 }
 
 export function tx<T>(fn: () => T): T {
@@ -257,6 +277,9 @@ export interface GroupRow {
   out_of_credit_at: number | null;
   credit_notice: string | null;
   pay_token: string | null;
+  plan: string;
+  saved_games_limit: number | null;
+  games_menu_at: number | null;
 }
 
 export interface TemplateRow {
@@ -278,6 +301,20 @@ export interface TemplateRow {
   license: string | null;
   archive_hash: string | null;
   baked_hash: string | null;
+}
+
+export interface SavedGameRow {
+  id: string;
+  group_id: string;
+  source_game_id: string | null;
+  title: string;
+  tagline: string | null;
+  template_id: string | null;
+  config_json: string;
+  art_queries: string | null;
+  created_at: number;
+  last_played_at: number;
+  plays: number;
 }
 
 export function getSetting(key: string): string | null {

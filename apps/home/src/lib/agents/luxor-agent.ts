@@ -12,7 +12,7 @@
 
 import { config } from "../config";
 import { LocalRoomProvider } from "../rooms/local";
-import { getOrCreateChatVm, stopGameInVm } from "../chat-vm";
+import { getOrCreateChatVm, SAVED_DIR, stopGameInVm } from "../chat-vm";
 import { bakedPath, currentSnapshotId } from "../image";
 import type { TemplateRow } from "../db";
 import { engineDir, readArchive, repoLibraryDir } from "../library";
@@ -56,6 +56,8 @@ export interface GameBuilder {
   build(spec: GameSpec, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame>;
   /** Re-theme a saved game with a new config (no AI build). Only the Luxor builder supports it. */
   deployTemplate?(template: TemplateRow, configJson: string, ctx: BuildContext, onProgress: Progress, files?: { path: string; data: Uint8Array }[]): Promise<BuiltGame>;
+  /** Restart a chat's saved game from its copy on the chat VM. null = no copy there (rebuild it). */
+  replaySaved?(savedId: string, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame | null>;
   destroy(ref: string): Promise<void>;
 }
 
@@ -286,6 +288,17 @@ class LuxorGameBuilder implements GameBuilder {
       if (oneOff) await session.close().catch(() => {});
       throw e;
     }
+  }
+
+  /** Replay: copy the saved game back into place and start it. It passed the checks when it was made. */
+  async replaySaved(savedId: string, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame | null> {
+    if (!ctx.chatId || !/^[\w-]+$/.test(savedId)) return null;
+    const { session, run, url: exposedUrl } = await this.open(ctx, false);
+    onProgress("deploying", "replaying a saved game");
+    const copied = await run(`test -f ${SAVED_DIR}/${savedId}/server.js && rm -rf ${GAME_DIR} && cp -a ${SAVED_DIR}/${savedId} ${GAME_DIR}`);
+    if (!copied.ok) return null;
+    const url = await this.startAndExpose(session, run, ctx, exposedUrl);
+    return { ref: session.id, url, provider: "luxor" };
   }
 
   async destroy(ref: string): Promise<void> {

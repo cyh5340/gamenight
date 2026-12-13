@@ -160,3 +160,33 @@ export async function stopChatGame(chatId: string): Promise<void> {
     console.warn(`[chat-vm] ${chatId}: stop game`, (e as Error).message);
   }
 }
+
+// ---- saved games: playable copies kept on the chat VM's disk -------------------------------
+
+export const SAVED_DIR = "/home/tenki/saved";
+
+/** Keep a copy of the game the VM is serving right now, for replaying it from /games. */
+export async function saveGameCopy(chatId: string, savedId: string): Promise<boolean> {
+  const g = group(chatId);
+  if (g.vm_state !== "running" || !g.vm_ref || !/^[\w-]+$/.test(savedId)) return false;
+  const session = await (await luxor()).get(g.vm_ref);
+  const res = await session.exec("bash", {
+    args: ["-lc", `mkdir -p ${SAVED_DIR} && rm -rf ${SAVED_DIR}/${savedId} && cp -a /home/tenki/game ${SAVED_DIR}/${savedId} && rm -f ${SAVED_DIR}/${savedId}/server.log ${SAVED_DIR}/${savedId}/state.json`],
+    timeoutMs: 60_000,
+  });
+  return res.exitCode === 0;
+}
+
+/**
+ * Keep exactly these saved copies on the chat VM's disk (anything else was forgotten or
+ * evicted, possibly while the VM was paused). The VM must be running.
+ */
+export async function pruneGameCopies(chatId: string, keepIds: string[]): Promise<void> {
+  const g = group(chatId);
+  if (g.vm_state !== "running" || !g.vm_ref) return;
+  const keep = keepIds.filter((id) => /^[\w-]+$/.test(id));
+  const session = await (await luxor()).get(g.vm_ref);
+  await session
+    .exec("bash", { args: ["-lc", `cd ${SAVED_DIR} 2>/dev/null || exit 0; for d in *; do case " ${keep.join(" ")} " in *" $d "*) ;; *) rm -rf -- "$d" ;; esac; done`], timeoutMs: 30_000 })
+    .catch(() => {});
+}

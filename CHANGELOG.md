@@ -1,5 +1,12 @@
 # Changelog
 
+## Saved games per chat: /games, replay by number, per-plan limits (2026-12-13)
+
+- Every game a chat makes is saved to its list. `/games` shows them (numbered, most recently played first); reply with a number (within 15 min) or `/play 2` to play one again; `/forget 2` removes one.
+- A replay copies the saved game on the chat's VM (`/home/tenki/saved/<id>`) and starts it: seconds, no AI, free by default (`PRICE_REPLAY_CENTS`). If the copy is gone (e.g. the VM was deleted), it's rebuilt from its library game + saved config, re-fetching its art.
+- **Limit per chat:** each chat has a plan (`free` by default); `PLAN_SAVED_GAMES` (JSON) sets each plan's limit (free 5, plus 20, pro 100). An admin can override one chat: `POST /api/admin/chats { payToken, plan | savedGamesLimit }`. When full, the least recently played game makes room and the chat is told.
+- Fixed: a finished game was torn down the moment it reported results, so players lost connection on the results screen. Chat-VM games now keep running (results, Play again) until the VM idles out or a newer game replaces them; the link and results page lead back to them.
+
 ## Per-game look and on-demand art (2026-12-13)
 
 - **Look regenerated per re-theme** (same single AI call): display font (16 Google Fonts, each checked OFL/Apache), shape (rounded, pill, square, sticker), animated background (solid, gradient, dots, moving stripes, twinkling stars, drifting scenery), scoring particles (burst, confetti, sparkle, hearts, smoke) and score bar (bar, bubbles, notched ribbon). Shared by every game (`_shared/public/look.js`); each library game has its own default look.

@@ -15,6 +15,10 @@ export type Command =
   | { type: "cancel" }
   | { type: "help" }
   | { type: "credits" }
+  /** This chat's saved games (/games), replay one by number, or remove one. */
+  | { type: "games" }
+  | { type: "pick"; n: number }
+  | { type: "forget"; n: number | null }
   /** `keyword`: an exact carrier-style keyword (STOP etc.), which Linq itself also enforces. */
   | { type: "optout"; keyword: boolean };
 
@@ -64,6 +68,19 @@ export function parseCommand(raw: string): Command | null {
       case "help":
       case "gamenighthelp":
         return { type: "help" };
+      case "games":
+      case "list":
+      case "saved":
+      case "mygames":
+        return { type: "games" };
+      case "replay":
+        return /^#?\d{1,3}$/.test(rest) ? { type: "pick", n: Number(rest.replace("#", "")) } : { type: "games" };
+      case "forget":
+      case "delete":
+      case "remove": {
+        const n = /^#?(\d{1,3})$/.exec(rest);
+        return { type: "forget", n: n ? Number(n[1]) : null };
+      }
       case "credits":
       case "credit":
       case "balance":
@@ -85,17 +102,28 @@ export function parseCommand(raw: string): Command | null {
   if (/^(?:show )?(?:the )?(?:scores|leaderboard|standings)$/.test(lower)) return { type: "scores" };
   if (/^(?:help|commands|menu|what can you do|how does this work)$/.test(lower)) return { type: "help" };
   if (/^(?:credits?|balance|top ?up)$/.test(lower)) return { type: "credits" };
+  if (/^(?:(?:show |list )?(?:my |our |the |saved )?games|(?:game )?list|what games do (?:we|i) have)$/.test(lower)) return { type: "games" };
   return null;
 }
 
 function parsePlay(rest: string): Command {
+  // "/play 2" replays saved game #2.
+  const n = /^#?(\d{1,3})$/.exec(rest.trim());
+  if (n) return { type: "pick", n: Number(n[1]) };
   return { type: "play", idea: rest.trim().slice(0, 300) || null };
+}
+
+/** "2" or "#2": a pick from the /games list (only meaningful right after it was shown). */
+export function parseBareNumber(raw: string): number | null {
+  const m = /^\s*#?(\d{1,3})\s*[.!]?\s*$/.exec(raw);
+  return m ? Number(m[1]) : null;
 }
 
 export const HELP_TEXT = [
   "🎄 Game Night commands:",
   "/play: I invent and build a fresh game for you (or steer it: /play bluffing game about our ski trip)",
   "/stop: end the current game · /new: end it and build a different one",
+  "/games: this chat's saved games; reply with a number (or /play 2) to play one again",
   "/gamenight fri 9pm: schedule one, 👍 the message to RSVP",
   "/scores: season leaderboard",
   "/credits: this chat's balance; anyone here can top up",

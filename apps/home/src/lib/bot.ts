@@ -1,6 +1,7 @@
 import { createLinqAdapter } from "@linqapp/chat-sdk-adapter";
 import { Chat, type Message, type MessageContext, type Thread } from "chat";
-import { HELP_TEXT, parseCommand, type Command } from "./commands";
+import { HELP_TEXT, parseBareNumber, parseCommand, type Command } from "./commands";
+import { forgetSavedGame, MENU_WINDOW_MS, savedGamesText } from "./saved-games";
 import { config, FAKE_CHAT } from "./config";
 import {
   cancelScheduled,
@@ -8,6 +9,7 @@ import {
   gameLink,
   getGroup,
   latestGameSlug,
+  playSavedGame,
   recordInbound,
   recordRsvp,
   scheduleGameNight,
@@ -60,19 +62,27 @@ async function handle(thread: Thread, message: Message): Promise<void> {
   if (thread.isDM) {
     // 1:1 texts work too: any command runs as in a group; "play" alone starts a game;
     // anything else gets one short pointer.
-    const dmCmd = parseCommand(message.text) ?? (/^(play|game|go)\b/i.test(message.text.trim()) ? parseCommand("/play") : null);
+    const dmCmd = parseCommand(message.text) ?? menuPick(chatId, message.text) ?? (/^(play|game|go)\b/i.test(message.text.trim()) ? parseCommand("/play") : null);
     if (dmCmd) return run(chatId, dmCmd);
     await sendText(chatId, "Hey! 🎄 Text /play and I'll build you a party game to play with friends (/stop ends it, /new swaps it, /help for more). Add me to a group chat to play together.");
     return;
   }
 
-  const cmd = parseCommand(message.text);
+  const cmd = parseCommand(message.text) ?? menuPick(chatId, message.text);
   // Linq marks the chat OPTED_OUT on the very message that says STOP, so let an opt-out
   // command run first (it sends the one allowed confirmation), then trust the flag.
   const health = (message.raw as LinqRawMessage | undefined)?.chat?.health_status?.status;
   if (health === "OPTED_OUT" && cmd?.type !== "optout") setOptedOut(chatId, true);
   if (!cmd) return;
   await run(chatId, cmd);
+}
+
+/** A bare "2" right after /games picks that game (any other time it's just conversation). */
+function menuPick(chatId: string, text: string): Command | null {
+  const n = parseBareNumber(text);
+  const shownAt = getGroup(chatId)?.games_menu_at;
+  if (n === null || !shownAt || Date.now() - shownAt > MENU_WINDOW_MS) return null;
+  return { type: "pick", n };
 }
 
 async function run(chatId: string, cmd: Command): Promise<void> {
@@ -132,6 +142,16 @@ async function run(chatId: string, cmd: Command): Promise<void> {
       return;
     case "credits":
       return creditsReply(chatId);
+    case "games":
+      await sendText(chatId, savedGamesText(chatId));
+      return;
+    case "pick":
+      return playSavedGame(chatId, cmd.n);
+    case "forget": {
+      const gone = cmd.n === null ? undefined : forgetSavedGame(chatId, cmd.n);
+      await sendText(chatId, gone ? `🗑️ Removed "${gone.title}" from this chat's games.` : "Which one? /games shows the numbers, then /forget 2 (for example).");
+      return;
+    }
   }
 }
 

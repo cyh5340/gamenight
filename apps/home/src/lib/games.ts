@@ -3,14 +3,15 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { formatResults, GAME_TITLES, type GameKind, type GameSummary } from "@gamenight/shared";
 import { config, newSecret } from "./config";
-import { db, memberHash, tx, utcDay, type GameRow, type GroupRow } from "./db";
+import { db, type SavedGameRow, memberHash, tx, utcDay, type GameRow, type GroupRow } from "./db";
 import { chatHeadcount, sendText, sendTextAndLink } from "./messenger";
-import { deleteChatVm, pauseChatVm, stopChatGame } from "./chat-vm";
+import { deleteChatVm, pauseChatVm, pruneGameCopies, saveGameCopy, stopChatGame } from "./chat-vm";
 import { applyCredit, balance, centsToMc, creditCheck, creditsPageUrl, ensureCreditAccount, formatCredits, meterVm } from "./credits";
 import { gameBuilder, type BuiltGame } from "./agents/luxor-agent";
 import { customizeConfig, designGame, planGame } from "./agents/linq-agent";
 import { searchOpenSourceGames } from "./online";
 import { fetchGameAssets } from "./assets";
+import { listSavedGames, markReplayed, saveGame, savedGameByNumber, savedGamesLimit } from "./saved-games";
 import { getTemplate, listTemplates, markTemplateFailed, markTemplateUsed, mergeConfig, saveTemplate } from "./library";
 import { estimateBuildMs, formatEta } from "./eta";
 import { formatWhen } from "./when";
@@ -196,6 +197,8 @@ async function generateAndShare(game: GameRow, opts: ShareOptions = {}): Promise
 
     let built: BuiltGame | null = null;
     let { title, tagline } = plan;
+    // What to keep in the chat's /games list once it's live.
+    const keep: { templateId: string | null; configJson: string | null; artQueries: unknown[] | null } = { templateId: null, configJson: null, artQueries: null };
     const template = plan.mode === "reuse" && plan.templateId ? getTemplate(plan.templateId) : undefined;
     if (template && builder.deployTemplate) {
       try {
@@ -209,6 +212,7 @@ async function generateAndShare(game: GameRow, opts: ShareOptions = {}): Promise
         merged.art = assets.art;
         log("assets", `${Object.keys(assets.art.images ?? {}).length} images${assets.art.fontFamily ? `, font ${assets.art.fontFamily}` : ""}`);
         built = await builder.deployTemplate(template, JSON.stringify(merged, null, 2), ctx, log, assets.files);
+        Object.assign(keep, { templateId: template.id, configJson: JSON.stringify(merged, null, 2), artQueries: custom.artQueries ?? null });
         markTemplateUsed(template.id);
       } catch (e) {
         if (stopped()) return;
@@ -246,6 +250,7 @@ async function generateAndShare(game: GameRow, opts: ShareOptions = {}): Promise
           archive: built.archive,
         });
         log("saved to library", templateId);
+        Object.assign(keep, { templateId, configJson: built.defaultConfig, artQueries: null });
       }
     }
 
@@ -269,9 +274,21 @@ async function generateAndShare(game: GameRow, opts: ShareOptions = {}): Promise
       return;
     }
 
-    // 3. Back to the chat with the stable link (never the raw preview URL).
+    // 3. Keep it in the chat's /games list (making room if the chat is at its limit).
+    let note = "";
+    let savedId: string | null = null;
+    if (ctx.chatId && keep.configJson) {
+      const saved = saveGame({ chatId, sourceGameId: game.id, title, tagline, templateId: keep.templateId, configJson: keep.configJson, artQueries: keep.artQueries });
+      savedId = saved.id;
+      if (savedId) db().prepare("UPDATE games SET saved_game_id = ? WHERE id = ?").run(savedId, game.id);
+      if (saved.evicted.length) note = `\n(Saved to /games. This chat keeps ${savedGamesLimit(getGroup(chatId)!)}, so "${saved.evicted.map((e) => e.title).join('", "')}" made room.)`;
+    }
+
+    // 4. Back to the chat with the stable link (never the raw preview URL).
     const crowd = (opts.rsvps ?? 0) >= 2 ? ` ${opts.rsvps} of you said you're in.` : "";
-    await sendTextAndLink(chatId, `🎮 ${title} is ready! ${tagline}${crowd}\n/new for a different game · /stop to end it\nTap to join 👇`, gameLink(game.slug), `start:${game.id}`);
+    await sendTextAndLink(chatId, `🎮 ${title} is ready! ${tagline}${crowd}\n/new for a different game · /stop to end it · /games for this chat's games${note}\nTap to join 👇`, gameLink(game.slug), `start:${game.id}`);
+    // The playable copy on the chat VM (a replay starts from it in seconds).
+    if (savedId) await keepCopy(chatId, savedId);
   } catch (e) {
     if (stopped()) return; // the build died because /stop closed its sandbox
     console.error(`[games] generation failed for ${game.id}`, e);
@@ -388,6 +405,93 @@ export async function startGameNow(chatId: string, idea: string | null): Promise
   // Reply right away, before any AI work, with an honest time estimate.
   await sendText(chatId, `🎨 Got it! Making your game${idea ? "" : ", my pick"}. It'll be ready in ${formatEta(buildEta())}; I'll text the link here. (/stop cancels, /help for commands)`);
   void generateAndShare(game);
+}
+
+/** Copy the game now running in the chat VM into its saved slot, and drop copies no longer listed. */
+async function keepCopy(chatId: string, savedId: string): Promise<void> {
+  try {
+    await saveGameCopy(chatId, savedId);
+    await pruneGameCopies(chatId, listSavedGames(chatId).map((g) => g.id));
+  } catch (e) {
+    console.warn(`[games] couldn't keep a copy of ${savedId}`, (e as Error).message);
+  }
+}
+
+/** "/play 2" or a number after /games: replay one of the chat's saved games. No AI runs. */
+export async function playSavedGame(chatId: string, n: number): Promise<void> {
+  const saved = savedGameByNumber(chatId, n);
+  if (!saved) {
+    const count = listSavedGames(chatId).length;
+    await sendText(chatId, count ? `There's no #${n}. /games shows this chat's ${count} game${count === 1 ? "" : "s"}.` : "No saved games yet. /play makes one!");
+    return;
+  }
+  const existing = activeGame(chatId);
+  if (existing && existing.status !== "live") {
+    await sendText(chatId, "Still cooking the last one, hang tight 🧑‍🍳 (/stop to cancel it)");
+    return;
+  }
+  const limited = startLimitReason(chatId);
+  if (limited) {
+    await sendText(chatId, limited);
+    return;
+  }
+  ensureCreditAccount(chatId);
+  if (!creditCheck(chatId).canPlay) {
+    await sendTextAndLink(chatId, `🪫 This chat is out of Game Night credit (${formatCredits(balance(chatId))}). Anyone here can top up 👇`, creditsPageUrl(chatId));
+    return;
+  }
+  // Replacing the live game is what picking another one means.
+  if (existing) await stopActiveGame(chatId);
+  const game = insertGame(chatId, saved.title, "building", null);
+  db()
+    .prepare("UPDATE games SET build_started_at = ?, title = ?, mode = 'saved', template_id = ?, saved_game_id = ? WHERE id = ?")
+    .run(Date.now(), saved.title, saved.template_id, saved.id, game.id);
+  await sendText(chatId, `🔁 Loading ${saved.title}… a few seconds.`);
+  void replayAndShare(getGame(game.id)!, saved);
+}
+
+async function replayAndShare(game: GameRow, saved: SavedGameRow): Promise<void> {
+  const chatId = game.group_id;
+  const stopped = () => getGame(game.id)?.status === "canceled";
+  const log = (stage: string, detail?: string) => console.log(`[games] ${game.id} ${stage}${detail ? `: ${detail}` : ""}`);
+  try {
+    const builder = await gameBuilder();
+    const roomSecret = newSecret();
+    const roomKey = newSecret(12);
+    db().prepare("UPDATE games SET room_secret_hash = ?, room_key = ? WHERE id = ?").run(sha256(roomSecret), roomKey, game.id);
+    const ctx = {
+      roomId: game.id,
+      roomKey,
+      roomSecret,
+      resultsUrl: gameLink(game.slug),
+      chatId,
+      onStarted: (ref: string, provider: string) => db().prepare("UPDATE games SET provider = ?, provider_ref = ? WHERE id = ?").run(provider, ref, game.id),
+    };
+    // The copy on the chat VM, else rebuild it from its library game + saved config (no AI).
+    let built = builder.replaySaved ? await builder.replaySaved(saved.id, ctx, log) : null;
+    const template = !built && saved.template_id ? getTemplate(saved.template_id) : undefined;
+    if (!built && template && builder.deployTemplate) {
+      log("no saved copy; rebuilding from the library game");
+      const config = JSON.parse(saved.config_json) as GameConfig;
+      const assets = await fetchGameAssets({ artStyle: config.look?.artStyle, font: config.look?.font, queries: JSON.parse(saved.art_queries ?? "[]"), tint: config.palette?.accent });
+      config.art = assets.art;
+      built = await builder.deployTemplate(template, JSON.stringify(config, null, 2), ctx, log, assets.files);
+      void keepCopy(chatId, saved.id);
+    }
+    if (!built) throw new Error("saved game can't be restored (its library game is gone)");
+    const went = db()
+      .prepare("UPDATE games SET status = 'live', provider = ?, provider_ref = ?, room_url = ?, started_at = ?, ready_at = ?, last_active_at = ? WHERE id = ? AND status = 'building'")
+      .run(built.provider, built.ref, built.url, Date.now(), Date.now(), Date.now(), game.id);
+    if (Number(went.changes) === 0 || stopped()) return;
+    markReplayed(saved.id);
+    if (config.pricing.replayCents > 0) applyCredit(chatId, "retheme", -centsToMc(config.pricing.replayCents), `replay: ${saved.title}`);
+    await sendTextAndLink(chatId, `🎮 ${saved.title} is back!${saved.tagline ? ` ${saved.tagline}` : ""}\n/games for the others · /stop to end it\nTap to join 👇`, gameLink(game.slug), `start:${game.id}`);
+  } catch (e) {
+    if (stopped()) return;
+    console.error(`[games] replay failed for ${game.id}`, e);
+    db().prepare("UPDATE games SET status = 'failed', error = ? WHERE id = ?").run(String((e as Error).message).slice(0, 1000), game.id);
+    await sendText(chatId, `😵 Couldn't bring back ${saved.title}. /play makes a fresh one.`);
+  }
 }
 
 export async function scheduleGameNight(chatId: string, at: number, now = Date.now()): Promise<void> {
