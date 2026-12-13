@@ -16,7 +16,7 @@ function linq(): LinqAPIV3 {
 }
 
 export const INTRO =
-  "Hey! I'm Game Night 🎄 I run quick party games for this chat. Type /play to start one, /gamenight fri 9pm to schedule, or /help.";
+  "Hey! I'm Game Night 🎄 I run quick party games for this chat. /play starts one, /stop ends it, /new swaps it, /help for more.";
 
 export type SendResult = { ok: true; messageId: string } | { ok: false; reason: "opted_out" | "error"; detail?: string };
 

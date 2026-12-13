@@ -77,6 +77,7 @@ export function parseCommand(raw: string): Command | null {
   const gn = /^game ?night (.+)$/.exec(lower);
   if (gn && /\d|tonight|tomorrow|mon|tue|wed|thu|fri|sat|sun/.test(gn[1]!)) return { type: "gamenight", when: gn[1]! };
   if (/^(?:show )?(?:the )?(?:scores|leaderboard|standings)$/.test(lower)) return { type: "scores" };
+  if (/^(?:help|commands|menu|what can you do|how does this work)$/.test(lower)) return { type: "help" };
   return null;
 }
 

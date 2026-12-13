@@ -172,7 +172,7 @@ async function generateAndShare(game: GameRow, opts: { rsvps?: number } = {}): P
 
     // 3. Back to the chat with the stable link (never the raw preview URL).
     const crowd = (opts.rsvps ?? 0) >= 2 ? ` ${opts.rsvps} of you said you're in.` : "";
-    await sendTextAndLink(chatId, `🎮 ${spec.title} is ready! ${spec.tagline}${crowd} Tap to join 👇`, gameLink(game.slug), `start:${game.id}`);
+    await sendTextAndLink(chatId, `🎮 ${spec.title} is ready! ${spec.tagline}${crowd}\n/new for a different game · /stop to end it\nTap to join 👇`, gameLink(game.slug), `start:${game.id}`);
   } catch (e) {
     if (stopped()) return; // the build died because /stop closed its sandbox
     console.error(`[games] generation failed for ${game.id}`, e);
@@ -210,7 +210,7 @@ export async function startGameNow(chatId: string, idea: string | null): Promise
   const game = scheduled ? getGame(scheduled.id)! : insertGame(chatId, idea, "designing", null);
   db().prepare("UPDATE games SET build_started_at = ? WHERE id = ?").run(Date.now(), game.id);
   // Reply right away, before any AI work, with an honest time estimate.
-  await sendText(chatId, `🎄 Got it! Inventing a brand-new game${idea ? " for that" : " for you"}. It'll be ready in ${formatEta(buildEta())}; I'll text the link here.`);
+  await sendText(chatId, `🎄 Got it! Inventing a brand-new game${idea ? " for that" : " for you"}. It'll be ready in ${formatEta(buildEta())}; I'll text the link here. (/stop cancels, /help for commands)`);
   void generateAndShare(game);
 }
 

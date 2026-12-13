@@ -61,7 +61,7 @@ async function handle(thread: Thread, message: Message): Promise<void> {
     // anything else gets one short pointer.
     const dmCmd = parseCommand(message.text) ?? (/^(play|game|go)\b/i.test(message.text.trim()) ? parseCommand("/play") : null);
     if (dmCmd) return run(chatId, dmCmd);
-    await sendText(chatId, "Hey! 🎄 Text /play and I'll build you a party game to play with friends. Add me to a group chat to play together.");
+    await sendText(chatId, "Hey! 🎄 Text /play and I'll build you a party game to play with friends (/stop ends it, /new swaps it, /help for more). Add me to a group chat to play together.");
     return;
   }
 

@@ -26,6 +26,8 @@ describe("parseCommand", () => {
     expect(parseCommand("we should play a game at some point this weekend if anyone is free")).toBeNull();
     expect(parseCommand("game night was fun")).toBeNull();
     expect(parseCommand("lol")).toBeNull();
+    expect(parseCommand("help")).toEqual({ type: "help" });
+    expect(parseCommand("Commands?")).toEqual({ type: "help" });
   });
 
   it("recognizes opt-outs the way Linq does", () => {
