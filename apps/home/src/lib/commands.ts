@@ -4,6 +4,10 @@
 export type Command =
   /** Every /play generates a fresh game; `idea` is whatever they typed after it. */
   | { type: "play"; idea: string | null }
+  /** End the current game (and its sandbox) without starting another. */
+  | { type: "stop" }
+  /** End the current game, then start a fresh one. */
+  | { type: "new"; idea: string | null }
   | { type: "gamenight"; when: string }
   | { type: "scores" }
   | { type: "mute" }
@@ -36,6 +40,13 @@ export function parseCommand(raw: string): Command | null {
       case "start":
       case "game":
         return parsePlay(rest);
+      case "stop":
+      case "end":
+        return { type: "stop" };
+      case "new":
+      case "restart":
+      case "newgame":
+        return { type: "new", idea: rest.trim().slice(0, 300) || null };
       case "gamenight":
       case "schedule":
         return rest ? { type: "gamenight", when: rest } : { type: "help" };
@@ -61,6 +72,8 @@ export function parseCommand(raw: string): Command | null {
   const lower = text.toLowerCase().replace(/[!.?]+$/g, "");
   if (lower.split(/\s+/).length > 7) return null;
   if (/^(?:let'?s|lets) play\b|^(?:start|play) a game$|^game time$/.test(lower)) return parsePlay("");
+  if (/^(?:stop|end|kill|cancel) (?:the |this )?game$/.test(lower)) return { type: "stop" };
+  if (/^(?:new|another|different) game$/.test(lower)) return { type: "new", idea: null };
   const gn = /^game ?night (.+)$/.exec(lower);
   if (gn && /\d|tonight|tomorrow|mon|tue|wed|thu|fri|sat|sun/.test(gn[1]!)) return { type: "gamenight", when: gn[1]! };
   if (/^(?:show )?(?:the )?(?:scores|leaderboard|standings)$/.test(lower)) return { type: "scores" };
@@ -74,6 +87,7 @@ function parsePlay(rest: string): Command {
 export const HELP_TEXT = [
   "🎄 Game Night commands:",
   "/play: I invent and build a fresh game for you (or steer it: /play bluffing game about our ski trip)",
+  "/stop: end the current game · /new: end it and build a different one",
   "/gamenight fri 9pm: schedule one, 👍 the message to RSVP",
   "/scores: season leaderboard",
   "/mute or /unmute: quiet-chat nudges",

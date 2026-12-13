@@ -1,5 +1,5 @@
 import { createLinqAdapter } from "@linqapp/chat-sdk-adapter";
-import { Chat, type Message, type Thread } from "chat";
+import { Chat, type Message, type MessageContext, type Thread } from "chat";
 import { HELP_TEXT, parseCommand, type Command } from "./commands";
 import { config, FAKE_CHAT } from "./config";
 import {
@@ -15,6 +15,7 @@ import {
   setMuted,
   setOptedOut,
   startGameNow,
+  stopActiveGame,
 } from "./games";
 import { sendOptOutConfirmation, sendText, sendTextAndLink } from "./messenger";
 import { createSqliteState } from "./state-sqlite";
@@ -30,6 +31,9 @@ export const bot = new Chat({
     }),
   },
   state: createSqliteState(),
+  // Default 'drop' discards messages that arrive while a handler runs (e.g. /stop right
+  // after /play). Queue them instead; handleAll replays the skipped ones in order.
+  concurrency: { strategy: "queue", maxQueueSize: 20 },
 });
 
 /** Linq thread ids are always `linq:{chatId}` (Linq Chat SDK docs: Thread IDs). */
@@ -39,6 +43,11 @@ function chatIdOf(threadId: string): string {
 
 interface LinqRawMessage {
   chat?: { health_status?: { status?: string } };
+}
+
+/** Runs every message that arrived while the thread was busy, oldest first, then the latest. */
+async function handleAll(thread: Thread, message: Message, context?: MessageContext): Promise<void> {
+  for (const m of [...(context?.skipped ?? []), message]) await handle(thread, m);
 }
 
 async function handle(thread: Thread, message: Message): Promise<void> {
@@ -84,6 +93,14 @@ async function run(chatId: string, cmd: Command): Promise<void> {
   switch (cmd.type) {
     case "play":
       return startGameNow(chatId, cmd.idea);
+    case "stop": {
+      const stopped = await stopActiveGame(chatId);
+      await sendText(chatId, stopped ? "🛑 Game stopped. /play whenever you want a new one." : "Nothing's running right now. /play to start a game!");
+      return;
+    }
+    case "new":
+      await stopActiveGame(chatId);
+      return startGameNow(chatId, cmd.idea);
     case "gamenight": {
       const at = parseWhen(cmd.when, Date.now(), config.defaultTimeZone);
       if (!at) {
@@ -116,10 +133,10 @@ async function run(chatId: string, cmd: Command): Promise<void> {
 }
 
 // Group messages that aren't @-mentions arrive as "new messages"; route everything through one handler.
-bot.onNewMessage(handle);
-bot.onNewMention(handle);
-bot.onSubscribedMessage(handle);
-bot.onDirectMessage(handle);
+bot.onNewMessage(handleAll);
+bot.onNewMention(handleAll);
+bot.onSubscribedMessage(handleAll);
+bot.onDirectMessage((thread, message, _channel, context) => handleAll(thread, message, context));
 
 // 👍 on the RSVP message = "I'm in". Linq `like` maps to Chat SDK `thumbs_up` (Linq Chat SDK docs).
 bot.onReaction(["thumbs_up"], async (event) => {

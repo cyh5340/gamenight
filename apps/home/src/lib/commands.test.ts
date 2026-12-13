@@ -12,6 +12,11 @@ describe("parseCommand", () => {
     expect(parseCommand("/unmute")).toEqual({ type: "unmute" });
     expect(parseCommand("/help")).toEqual({ type: "help" });
     expect(parseCommand("/whatever")).toBeNull();
+    expect(parseCommand("/stop")).toEqual({ type: "stop" });
+    expect(parseCommand("/new")).toEqual({ type: "new", idea: null });
+    expect(parseCommand("/new spy game")).toEqual({ type: "new", idea: "spy game" });
+    expect(parseCommand("stop the game")).toEqual({ type: "stop" });
+    expect(parseCommand("new game")).toEqual({ type: "new", idea: null });
   });
 
   it("accepts short natural phrasing but ignores normal conversation", () => {
@@ -31,6 +36,8 @@ describe("parseCommand", () => {
     expect(parseCommand("please stop messaging us")).toEqual({ type: "optout", keyword: false });
     expect(parseCommand("go away bot")).toEqual({ type: "optout", keyword: false });
     expect(parseCommand("stop it lol")).toBeNull();
+    // Linq's opt-out keyword wins over the stop-game command.
+    expect(parseCommand("STOP")).toEqual({ type: "optout", keyword: true });
   });
 });
 

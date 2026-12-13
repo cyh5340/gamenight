@@ -127,7 +127,10 @@ function localTime(now: number): string {
  */
 async function generateAndShare(game: GameRow, opts: { rsvps?: number } = {}): Promise<void> {
   const chatId = game.group_id;
-  const setStatus = (status: GameRow["status"]) => db().prepare("UPDATE games SET status = ? WHERE id = ?").run(status, game.id);
+  // Status changes only while the game is still in flight, so a /stop (status 'canceled') sticks.
+  const setStatus = (status: GameRow["status"]) =>
+    db().prepare("UPDATE games SET status = ? WHERE id = ? AND status IN ('designing','building')").run(status, game.id);
+  const stopped = () => getGame(game.id)?.status === "canceled";
 
   try {
     // 1. Linq agent decides the game.
@@ -139,6 +142,7 @@ async function generateAndShare(game: GameRow, opts: { rsvps?: number } = {}): P
       localTime: localTime(Date.now()),
     });
     db().prepare("UPDATE games SET title = ?, spec_json = ? WHERE id = ?").run(spec.title, JSON.stringify(spec), game.id);
+    if (stopped()) return;
 
     // 2. Luxor agent builds, tests and deploys it.
     setStatus("building");
@@ -148,21 +152,46 @@ async function generateAndShare(game: GameRow, opts: { rsvps?: number } = {}): P
     const builder = await gameBuilder();
     const built = await builder.build(
       spec,
-      { roomId: game.id, roomKey, roomSecret, resultsUrl: gameLink(game.slug) },
+      {
+        roomId: game.id,
+        roomKey,
+        roomSecret,
+        resultsUrl: gameLink(game.slug),
+        onStarted: (ref, provider) => db().prepare("UPDATE games SET provider = ?, provider_ref = ? WHERE id = ?").run(provider, ref, game.id),
+      },
       (stage, detail) => console.log(`[games] ${game.id} ${stage}${detail ? `: ${detail}` : ""}`),
     );
-    db()
-      .prepare("UPDATE games SET status = 'live', provider = ?, provider_ref = ?, room_url = ?, started_at = ?, ready_at = ? WHERE id = ?")
+    const went = db()
+      .prepare("UPDATE games SET status = 'live', provider = ?, provider_ref = ?, room_url = ?, started_at = ?, ready_at = ? WHERE id = ? AND status = 'building'")
       .run(built.provider, built.ref, built.url, Date.now(), Date.now(), game.id);
+    if (Number(went.changes) === 0) {
+      // Stopped while building: don't post a link, just tear the new sandbox down.
+      await builder.destroy(built.ref).catch(() => {});
+      return;
+    }
 
     // 3. Back to the chat with the stable link (never the raw preview URL).
     const crowd = (opts.rsvps ?? 0) >= 2 ? ` ${opts.rsvps} of you said you're in.` : "";
     await sendTextAndLink(chatId, `🎮 ${spec.title} is ready! ${spec.tagline}${crowd} Tap to join 👇`, gameLink(game.slug), `start:${game.id}`);
   } catch (e) {
+    if (stopped()) return; // the build died because /stop closed its sandbox
     console.error(`[games] generation failed for ${game.id}`, e);
     db().prepare("UPDATE games SET status = 'failed', error = ? WHERE id = ?").run(String((e as Error).message).slice(0, 1000), game.id);
+    await destroyRoom(game.id);
     await sendText(chatId, "😵 The game I was building fell apart. Try /play again in a minute?");
   }
+}
+
+/**
+ * Ends the group's current game, whether it's still being designed/built or already live,
+ * and shuts its sandbox down. Returns false if there was nothing to stop.
+ */
+export async function stopActiveGame(chatId: string): Promise<boolean> {
+  const game = activeGame(chatId);
+  if (!game) return false;
+  db().prepare("UPDATE games SET status = 'canceled', ended_at = ?, error = 'stopped by /stop' WHERE id = ?").run(Date.now(), game.id);
+  await destroyRoom(game.id);
+  return true;
 }
 
 export async function startGameNow(chatId: string, idea: string | null): Promise<void> {
@@ -170,9 +199,9 @@ export async function startGameNow(chatId: string, idea: string | null): Promise
   const existing = activeGame(chatId);
   if (existing) {
     if (existing.status === "live") {
-      await sendTextAndLink(chatId, "A game is already going! Jump in 👇", gameLink(existing.slug));
+      await sendTextAndLink(chatId, "A game is already going! Jump in 👇 (or /new for a different one)", gameLink(existing.slug));
     } else {
-      await sendText(chatId, "Still cooking the last one, hang tight 🧑‍🍳");
+      await sendText(chatId, "Still cooking the last one, hang tight 🧑‍🍳 (/stop to cancel it, /new to start over)");
     }
     return;
   }

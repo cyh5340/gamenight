@@ -17,6 +17,8 @@ export interface BuildContext {
   roomKey: string;
   roomSecret: string;
   resultsUrl: string;
+  /** Called as soon as the sandbox exists, so a /stop mid-build can tear it down. */
+  onStarted?: (ref: string, provider: "luxor" | "local") => void;
 }
 
 export interface BuiltGame {
@@ -55,6 +57,7 @@ class LocalGameBuilder implements GameBuilder {
       roomKey: ctx.roomKey,
       resultsUrl: ctx.resultsUrl,
     });
+    ctx.onStarted?.(handle.ref, "local");
     return { ...handle, provider: "local" };
   }
 
@@ -94,6 +97,7 @@ class LuxorGameBuilder implements GameBuilder {
       // Luxor swaps in the real key on matching requests to api.openai.com, outside the VM.
       secretPolicies: [process.env.LUXOR_SECRET_POLICY || "openai"],
     });
+    ctx.onStarted?.(session.id, "luxor");
 
     try {
       const run = async (script: string, opts: { timeoutMs?: number; env?: Record<string, string> } = {}) => {

@@ -1,5 +1,11 @@
 # Changelog
 
+## /stop and /new (2026-12-12)
+
+- `/stop` (also "stop game", "end game") ends the current game in any state: mid-design (no sandbox is ever made), mid-build (the sandbox ID is reported as soon as it's created, so it's closed immediately and no link or failure message is posted), or live (the sandbox is terminated). `/new [idea]` (also "new game") stops the current game and starts a fresh one. Exact `STOP` remains Linq's opt-out keyword.
+- Fixed: the Chat SDK's default `drop` concurrency discarded messages that arrived while a handler ran (e.g. `/stop` right after `/play`). It's now `queue`, and the skipped messages are replayed in order.
+- Failed builds now also clean up their sandbox.
+
 ## Instant reply + build ETA (2026-12-12)
 
 - `/play` gets an immediate reply before any AI work ("Got it! … ready in about N min"), measured at 0.6s locally (it used to wait for the 30–55s design step). The "ready" message now carries the title and tagline, so a game is still 3 messages.
