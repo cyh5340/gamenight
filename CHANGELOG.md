@@ -8,6 +8,8 @@
 - Re-themed sandboxes get no OpenAI key policy (no AI runs in them).
 - Limits split: any game (20 per chat/day, 30 setting up at once) vs fresh Codex builds (5 per chat/day, 8 at once, 150/day). When the fresh limits are hit, the planner must re-theme.
 - Admin: `GET/POST /api/admin/library` (Bearer `ADMIN_TOKEN`) and `pnpm seed:library` to build a starter set of 8 visual mechanics.
+- Seeded live: all 8 built and saved (369k Codex tokens total, ~46k each). Every game must now work for 1–8 players (the selftest plays solo and with 3 bots), and seeds are designed for 4.
+- Measured live re-themes: "pigeon" (solo) → "Pigeon Crumb Dash" from the dodge template, live in **70s** with ~6.1k tokens. "office holiday party chaos" (4 people) → "Cubicle Cookie Catch" from the catch template, live in **60s** with ~6.1k tokens. A fresh build is ~3.5–4.5 min and ~50k tokens.
 
 ## Cost guards for a public launch (2026-12-13)
 
