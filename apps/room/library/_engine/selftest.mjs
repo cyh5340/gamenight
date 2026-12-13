@@ -31,12 +31,16 @@ async function playGame(botCount, port) {
     const bots = await Promise.all(
       Array.from({ length: botCount }, (_, i) => new Promise((resolve) => {
         const s = io(url, { transports: ["polling", "websocket"], forceNew: true });
-        const bot = { s, latest: null, n: i };
+        const bot = { s, latest: null, n: i, ghostsSeen: new Set() };
+        s.on("ghosts", (g) => { for (const id of Object.keys(g)) bot.ghostsSeen.add(id); });
         s.on("state", (st) => {
           bot.latest = st;
           if (st.phase === "play" && bot.playedRound !== st.round) {
             bot.playedRound = st.round;
             const score = 10 * (i + 1) + st.round;
+            // Ghosts: every bot moves; the third one has "let others see me" switched off.
+            if (i === 2) s.emit("prefs", { share: false });
+            for (let k = 1; k <= 6; k++) setTimeout(() => s.emit("pos", { round: st.round, x: 0.1 * k, y: 0.5, k: "a" }), k * 80);
             s.emit("score", { round: st.round, value: score });
             // The first bot finishes early, like a player who crashed out.
             if (i === 0) setTimeout(() => s.emit("done", { round: st.round, value: score + 1 }), 50);
@@ -63,6 +67,12 @@ async function playGame(botCount, port) {
     if (summary.kind !== "generated" || summary.standings.length !== botCount) fail(`bad summary ${JSON.stringify(summary)}`);
     if (!summary.awards.some((a) => a.key === "winner")) fail("no winner award");
     if (botCount > 1 && summary.standings[0].name !== `Bot${botCount}`) fail(`wrong winner ${summary.standings[0].name}`);
+    if (botCount === 3) {
+      // The bot at index 2 doesn't share: others see bot 1's ghost but never bot 2's.
+      const id = (b) => b.latest.you;
+      if (!bots[0].ghostsSeen.has(id(bots[1]))) fail("players don't see each other's ghosts");
+      if (bots.some((b) => b.ghostsSeen.has(id(bots[2])))) fail("a player who turned off 'let others see me' was still shown");
+    }
     for (const b of bots) b.s.close();
     rmSync(resultsFile, { force: true });
     console.log(`selftest: ${botCount}-player game OK (${summary.roundsPlayed} rounds, winner ${summary.standings[0].name})`);

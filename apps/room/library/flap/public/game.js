@@ -22,6 +22,8 @@ export default {
     const bx = () => api.w * 0.3;
 
     return {
+      /** Where my bird is, for other players' ghosts. */
+      ghost: () => (out ? null : [bx(), y]),
       down() {
         if (out) return;
         started = true;

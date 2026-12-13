@@ -25,6 +25,8 @@ export default {
     let out = false;
 
     return {
+      /** Where my ship is, for other players' ghosts. */
+      ghost: () => (out ? null : [x, y]),
       down(px, py) { grab = [x - px, y - py]; },
       move(px, py) { if (grab) { tx = px + grab[0]; ty = py + grab[1]; } },
       up() { grab = null; },

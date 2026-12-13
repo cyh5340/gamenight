@@ -109,6 +109,10 @@ Most "AI-made" games are new themes on a handful of mechanics, so Game Night reu
 - Every new game (hand-built, adapted or built) joins the library, and within ~30 min it's **baked into the VM image** (`image.ts`): a new Luxor snapshot with every library game ready to run under `/home/tenki/library/<id>-<hash>/`. Chat VMs created afterwards start with it; older chat VMs get it uploaded when needed.
 - A re-theme that fails its checks falls back to a build (if allowed); a game that fails 3 times is retired. The original Codex-built seeds (mostly single-player designs) are retired in favor of the hand-built games.
 
+### Seeing each other: ghosts and reactions
+
+In arcade games everyone plays the same seeded round at once, sees a live mini-leaderboard, and sees the other players as see-through **ghosts** with name tags (or their fingers, in tap games), about 10 updates a second. A 😄 button sends emoji reactions to everyone. Each player controls this with checkboxes (⚙️ Settings): show others, let others see me, show reactions. Ghosts never affect scores.
+
 ### Saved games per chat
 
 Every game a chat makes goes on its list. `/games` shows it; reply with a number (or `/play 2`) to play one again in seconds, with no AI: the playable copy is kept on the chat's VM, and if that's gone it's rebuilt from its library game and saved config. `/forget 2` removes one. How many a chat keeps depends on its plan (`PLAN_SAVED_GAMES`, default free 5 / plus 20 / pro 100), or a per-chat override set with `POST /api/admin/chats`. When full, the least recently played game makes room.

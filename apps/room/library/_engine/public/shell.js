@@ -34,6 +34,31 @@ const canvas = document.getElementById("stage");
 const g = canvas.getContext("2d");
 const socket = io({ auth: { k }, transports: ["polling", "websocket"] });
 
+// The player's own choices (the ⚙️ checkboxes), remembered on this phone.
+const prefs = { showOthers: true, shareMe: true, showReactions: true };
+try { Object.assign(prefs, JSON.parse(store.get("gn:prefs") ?? "{}")); } catch {}
+function savePrefs() {
+  store.set("gn:prefs", JSON.stringify(prefs));
+  socket.emit("prefs", { share: prefs.shareMe });
+  if (!prefs.showOthers) ghosts.clear();
+}
+
+/** Other players' ghosts: id -> { x, y, tx, ty, k, at } as fractions of the screen. Visual only. */
+const ghosts = new Map();
+socket.on("ghosts", (all) => {
+  if (!prefs.showOthers || !play) return;
+  const now = performance.now();
+  for (const [id, [x, y, k]] of Object.entries(all)) {
+    if (id === state?.you) continue;
+    const gh = ghosts.get(id);
+    if (gh) Object.assign(gh, { tx: x, ty: y, k, at: now });
+    else ghosts.set(id, { x, y, tx: x, ty: y, k, at: now });
+  }
+});
+socket.on("taunt", ({ id, e }) => {
+  if (prefs.showReactions || id === state?.you) showTaunt(id, e);
+});
+
 let state = null;
 let stateAt = 0;
 let seated = false;
@@ -51,7 +76,13 @@ document.addEventListener("visibilitychange", () => {
 });
 
 function onHello(res) {
-  if (res?.ok) { seated = true; render(); return; }
+  if (res?.ok) {
+    seated = true;
+    socket.emit("prefs", { share: prefs.shareMe });
+    document.getElementById("react").classList.remove("hidden");
+    render();
+    return;
+  }
   if (res?.error === "needs-name") { askedName = true; renderJoin(); }
   else if (res?.error === "full") showCard(`<div class="big">🙈</div><p>${esc(copy.full ?? "This game is full.")}</p>`);
 }
@@ -113,6 +144,7 @@ function render() {
       <p>${esc(copy.howTo ?? "")}</p>
       ${playerList()}
       ${isHost() ? `<button id="start">${esc(solo ? copy.startSolo ?? copy.start ?? "Start" : copy.start ?? "Start")}</button>${solo ? `<p class="pill">${esc(copy.inviteHint ?? "Friends can join from the same link.")}</p>` : ""}` : `<p class="muted">${esc(copy.waiting ?? "Waiting for the host to start…")}</p>`}
+      ${settingsButton()}
       ${look.creditsHtml(esc)}`;
   } else if (state.phase === "intro") {
     html = `
@@ -130,7 +162,8 @@ function render() {
       <h2>${esc(copy.totals ?? "Total")}</h2>
       ${playerList("total")}
       <p class="muted">${esc(fill(copy.nextRound ?? "Round {next} starts soon…", { ...vars, next: state.round + 1 }))}</p>
-      ${isHost() ? `<button class="ghost" id="skip">${esc(copy.skip ?? "Skip ahead")}</button>` : ""}`;
+      ${isHost() ? `<button class="ghost" id="skip">${esc(copy.skip ?? "Skip ahead")}</button>` : ""}
+      ${settingsButton()}`;
   } else if (state.phase === "over") {
     const f = state.final ?? { standings: [], awards: [] };
     const top = f.standings[0];
@@ -141,7 +174,8 @@ function render() {
       <ul class="list">${f.standings.map((s) => `<li class="${s.playerId === state.you ? "me" : ""}"><span>${["🥇", "🥈", "🥉"][s.rank - 1] ?? `#${s.rank}`} ${esc(s.name)}</span><b>${s.score}</b></li>`).join("")}</ul>
       ${f.awards.filter((a) => a.key !== "winner").map((a) => `<p><b>${esc(a.label)}:</b> ${esc(a.name)} <span class="pill">(${esc(a.detail)})</span></p>`).join("")}
       ${isHost() ? `<button id="start">${esc(copy.playAgain ?? "Play again")}</button>` : `<p class="muted">${esc(copy.waitingAgain ?? "The host can start another game.")}</p>`}
-      ${state.resultsUrl ? `<a class="btn" href="${esc(state.resultsUrl)}">${esc(copy.seeResults ?? "See results")}</a>` : ""}`;
+      ${state.resultsUrl ? `<a class="btn" href="${esc(state.resultsUrl)}">${esc(copy.seeResults ?? "See results")}</a>` : ""}
+      ${settingsButton()}`;
   }
   // Don't rebuild the DOM (and lose focus / button presses) when nothing visible changed.
   if (html !== lastScreen) {
@@ -150,8 +184,62 @@ function render() {
     document.getElementById("start")?.addEventListener("click", () => socket.emit("start"));
     document.getElementById("skip")?.addEventListener("click", () => socket.emit("skip"));
     bindKick();
+    document.getElementById("settings")?.addEventListener("click", openSettings);
   }
   tickCountdown();
+}
+
+// ---- settings: what you see of others, and whether they see you --------------------------------
+
+function settingsButton() {
+  return `<p><button class="x ghost" id="settings">⚙️ ${esc(copy.settings ?? "Settings")}</button></p>`;
+}
+
+function openSettings() {
+  const sheet = document.getElementById("sheet");
+  const box = (key, label) => `<label class="check"><input type="checkbox" data-pref="${key}" ${prefs[key] ? "checked" : ""} /> <span>${esc(label)}</span></label>`;
+  sheet.innerHTML = `<div class="card">
+    <h2>${esc(copy.settings ?? "Settings")}</h2>
+    ${box("showOthers", copy.showOthers ?? "Show other players while playing")}
+    ${box("shareMe", copy.shareMe ?? "Let others see me while playing")}
+    ${box("showReactions", copy.showReactions ?? "Show reactions")}
+    <button id="sheetDone">${esc(copy.settingsDone ?? "Done")}</button>
+  </div>`;
+  sheet.classList.remove("hidden");
+  for (const input of sheet.querySelectorAll("[data-pref]")) {
+    input.onchange = () => {
+      prefs[input.dataset.pref] = input.checked;
+      savePrefs();
+    };
+  }
+  document.getElementById("sheetDone").onclick = () => sheet.classList.add("hidden");
+}
+
+// ---- reactions: a few emoji anyone can send; they float up on every screen --------------------
+
+const TAUNTS = Array.isArray(cast.taunts) && cast.taunts.length ? cast.taunts.slice(0, 6) : ["😂", "🔥", "😱", "👏"];
+{
+  const react = document.getElementById("react");
+  const row = document.getElementById("reactRow");
+  row.innerHTML = TAUNTS.map((e) => `<button data-taunt="${esc(e)}">${esc(e)}</button>`).join("");
+  document.getElementById("reactBtn").onclick = () => react.classList.toggle("open");
+  for (const b of row.querySelectorAll("[data-taunt]")) {
+    b.onclick = () => {
+      socket.emit("taunt", { e: b.dataset.taunt });
+      react.classList.remove("open");
+    };
+  }
+}
+
+function showTaunt(id, e) {
+  if (!TAUNTS.includes(e)) return;
+  const name = state?.players.find((p) => p.id === id)?.name ?? "";
+  const el = document.createElement("div");
+  el.className = "taunt";
+  el.style.left = `${10 + Math.random() * 70}%`;
+  el.innerHTML = `<span class="e">${esc(e)}</span><span class="n">${esc(name.slice(0, 12))}</span>`;
+  document.getElementById("fx").appendChild(el);
+  setTimeout(() => el.remove(), 2600);
 }
 
 function tickCountdown() {
@@ -238,10 +326,10 @@ function startPlay() {
     return [e.clientX - r.left, e.clientY - r.top];
   };
   p.handlers = {
-    pointerdown: (e) => { e.preventDefault(); canvas.setPointerCapture?.(e.pointerId); p.inst.down?.(...pos(e), e.pointerId); },
-    pointermove: (e) => { e.preventDefault(); p.inst.move?.(...pos(e), e.pointerId); },
-    pointerup: (e) => { e.preventDefault(); p.inst.up?.(...pos(e), e.pointerId); },
-    pointercancel: (e) => p.inst.up?.(...pos(e), e.pointerId),
+    pointerdown: (e) => { e.preventDefault(); canvas.setPointerCapture?.(e.pointerId); p.touch = pos(e); p.inst.down?.(...pos(e), e.pointerId); },
+    pointermove: (e) => { e.preventDefault(); if (p.touch) p.touch = pos(e); p.inst.move?.(...pos(e), e.pointerId); },
+    pointerup: (e) => { e.preventDefault(); p.touch = null; p.inst.up?.(...pos(e), e.pointerId); },
+    pointercancel: (e) => { p.touch = null; p.inst.up?.(...pos(e), e.pointerId); },
   };
   for (const [ev, fn] of Object.entries(p.handlers)) canvas.addEventListener(ev, fn, { passive: false });
 
@@ -252,8 +340,10 @@ function startPlay() {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     look.drawBackground(g, t / 1000, W, H);
     if (!p.doneSent && api.timeLeft() > 0) p.inst.update(dt, t / 1000);
+    if (prefs.showOthers) drawGhosts(api);
     p.inst.draw(t / 1000);
     hud(api);
+    sendGhost(p, t);
     // Score updates: at most 5 per second, only when changed.
     if (p.score !== p.sent && t - p.lastSend > 200 && !p.doneSent) {
       p.sent = p.score;
@@ -265,6 +355,51 @@ function startPlay() {
   p.raf = requestAnimationFrame(frame);
 }
 
+/**
+ * My ghost: the game's own character (game.ghost() -> [x, y]) or, for tap/swipe games, my finger
+ * while it's down. ~10 a second, only if I let others see me.
+ */
+function sendGhost(p, t) {
+  if (!prefs.shareMe || p.doneSent || t - (p.lastGhost ?? 0) < 100) return;
+  const avatar = p.inst.ghost?.() ?? null;
+  const at = avatar ?? p.touch;
+  if (!at) return;
+  const key = `${Math.round(at[0])},${Math.round(at[1])}`;
+  // Unchanged positions are re-sent twice a second so the ghost doesn't time out.
+  if (key === p.lastGhostKey && t - p.lastGhost < 500) return;
+  p.lastGhost = t;
+  p.lastGhostKey = key;
+  socket.volatile.emit("pos", { round: p.round, x: at[0] / W, y: at[1] / H, k: avatar ? "a" : "t" });
+}
+
+function drawGhosts(api) {
+  const now = performance.now();
+  for (const [id, gh] of ghosts) {
+    if (now - gh.at > 1000) { ghosts.delete(id); continue; }
+    // Glide toward the latest position between updates.
+    gh.x += (gh.tx - gh.x) * 0.3;
+    gh.y += (gh.ty - gh.y) * 0.3;
+    const x = gh.x * W;
+    const y = gh.y * H;
+    const name = state.players.find((pl) => pl.id === id)?.name ?? "";
+    g.save();
+    g.globalAlpha = 0.35;
+    if (gh.k === "t") {
+      g.strokeStyle = color("text", "#fff");
+      g.lineWidth = 3;
+      g.beginPath();
+      g.arc(x, y, 16, 0, Math.PI * 2);
+      g.stroke();
+    } else {
+      // Others play the same game, so my game knows what their character looks like.
+      look.drawEmoji(g, play?.inst.ghostGlyph ?? cast.player ?? "🎮", x, y, 46);
+    }
+    g.globalAlpha = 0.75;
+    api.text(name.slice(0, 10), x, y + (gh.k === "t" ? 28 : 34), 12, color("text", "#fff"), "center", 700);
+    g.restore();
+  }
+}
+
 function stopPlay() {
   if (!play) return;
   cancelAnimationFrame(play.raf);
@@ -272,6 +407,7 @@ function stopPlay() {
   if (!play.doneSent && play.score !== play.sent) socket.emit("score", { round: play.round, value: play.score });
   play.inst.end?.();
   play = null;
+  ghosts.clear();
   idleLoop();
 }
 

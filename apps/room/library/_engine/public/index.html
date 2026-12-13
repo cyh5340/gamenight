@@ -44,12 +44,30 @@
     body.shape-sticker button, body.shape-sticker ul.list li, body.shape-sticker a.btn { border:3px solid var(--text); box-shadow:4px 4px 0 var(--text); }
     body.shape-sticker button:active { transform:translate(3px,3px); box-shadow:1px 1px 0 var(--text); }
     .big img.art { width:84px; height:84px; vertical-align:middle; }
+    /* Settings sheet, reactions. */
+    #sheet { position:fixed; inset:0; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; padding:16px; z-index:20; }
+    #sheet.hidden, #react.hidden { display:none; }
+    #sheet .card { background:var(--background); border-radius:var(--card-radius); padding:20px 16px; }
+    label.check { display:flex; align-items:center; gap:12px; min-height:52px; text-align:left; background:var(--surface); border-radius:var(--card-radius); padding:10px 14px; margin:8px 0; }
+    label.check input { width:24px; height:24px; min-height:0; accent-color:var(--accent); flex:none; }
+    #react { position:fixed; right:12px; top:calc(76px + env(safe-area-inset-top)); z-index:10; display:flex; gap:6px; align-items:center; }
+    #react button { width:44px; height:44px; min-height:0; padding:0; margin:0; border-radius:22px; background:var(--surface); font-size:22px; opacity:.85; }
+    #reactRow { display:none; gap:6px; }
+    #react.open #reactRow { display:flex; }
+    #fx { position:fixed; inset:0; pointer-events:none; z-index:15; overflow:hidden; }
+    .taunt { position:absolute; bottom:12%; display:flex; flex-direction:column; align-items:center; animation:floatUp 2.5s ease-out forwards; }
+    .taunt .e { font-size:44px; }
+    .taunt .n { font-size:12px; font-weight:700; color:var(--text); background:var(--surface); border-radius:8px; padding:1px 6px; }
+    @keyframes floatUp { 0% { transform:translateY(0) scale(.6); opacity:0; } 15% { opacity:1; transform:translateY(-20px) scale(1.1); } 100% { transform:translateY(-55vh) scale(1); opacity:0; } }
     .credits { font-size:12px; color:var(--muted); margin-top:20px; }
   </style>
 </head>
 <body>
   <canvas id="stage"></canvas>
   <div id="ui"><div class="card"><p class="muted">Connecting…</p></div></div>
+  <div id="fx"></div>
+  <div id="react" class="hidden"><div id="reactRow"></div><button id="reactBtn" aria-label="React">😄</button></div>
+  <div id="sheet" class="hidden"></div>
   <script src="/socket.io/socket.io.js"></script>
   <script type="module" src="/shell.js"></script>
 </body>

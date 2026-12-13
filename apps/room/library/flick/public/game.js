@@ -20,6 +20,9 @@ export default {
     function reset() { ball = null; }
 
     return {
+      /** My ball while it's in the air, for other players' ghosts. */
+      ghost: () => (ball ? [ball.x, ball.y] : null),
+      ghostGlyph: api.cast.ball ?? "🏀",
       down(px, py, id) { if (!ball) swipe = { x: px, y: py, t: performance.now(), id }; },
       up(px, py, id) {
         if (!swipe || swipe.id !== id || ball) return;

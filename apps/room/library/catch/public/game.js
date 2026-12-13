@@ -20,6 +20,8 @@ export default {
     const fillN = (s, n) => String(s ?? "").replace("{n}", n);
 
     return {
+      /** Where my catcher is, for other players' ghosts. */
+      ghost: () => [x, api.h - size * 0.9],
       down(px) { target = px; },
       move(px) { target = px; },
       update(dt) {

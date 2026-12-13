@@ -37,7 +37,13 @@
       "☄️"
     ],
     "pickup": "⭐",
-    "life": "❤️"
+    "life": "❤️",
+    "taunts": [
+      "😂",
+      "🔥",
+      "😱",
+      "👏"
+    ]
   },
   "copy": {
     "join": "Join",
@@ -71,7 +77,12 @@
       "winner": "Winner",
       "bestRound": "Best round",
       "mostImproved": "Most improved"
-    }
+    },
+    "settings": "Settings",
+    "showOthers": "Show other players while playing",
+    "shareMe": "Let others see me while playing",
+    "showReactions": "Show reactions",
+    "settingsDone": "Done"
   },
   "tuning": {
     "rounds": 3,

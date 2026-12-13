@@ -1,5 +1,13 @@
 # Changelog
 
+## Ghosts, reactions and privacy checkboxes (2026-12-13)
+
+- **Ghosts:** in arcade games every player now sees the others while playing: their character drawn see-through with a name tag (catch, dodge, flap, flick), or their finger for tap/swipe games. Positions go out ~10 times a second as fractions of the screen; the server relays them only during a round, as volatile messages. Purely visual: scoring is unchanged.
+- **Checkboxes (⚙️ Settings in the lobby, between rounds, at the end):** "Show other players while playing", "Let others see me while playing" (off = the phone sends no position at all and the server shares none), "Show reactions". All on by default, remembered per phone.
+- **Reactions:** a 😄 button sends one of a few emoji (`cast.taunts`, re-themable) that floats up with the sender's name on every screen; 1 per 1.5 s per player.
+- The arcade selftest now checks that players receive each other's ghosts and that a player who opted out is never shown.
+- Measured through a Luxor preview URL (from one laptop): WebSocket round trip median 51 ms, p90 160 ms, max 547 ms; long-polling median 425 ms. Fine for ghosts and slower head-to-head games; twitch physics would need client-side prediction.
+
 ## Saved games per chat: /games, replay by number, per-plan limits (2026-12-13)
 
 - Every game a chat makes is saved to its list. `/games` shows them (numbered, most recently played first); reply with a number (within 15 min) or `/play 2` to play one again; `/forget 2` removes one.

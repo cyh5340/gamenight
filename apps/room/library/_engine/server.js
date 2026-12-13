@@ -75,7 +75,11 @@ async function postResults(summary) {
 
 // ---- game state (all on the server) ----------------------------------------------------
 
-/** playerId -> { id, name, connected, total, roundScore, done, playing, rounds: number[] } */
+/**
+ * playerId -> { id, name, connected, total, roundScore, done, playing, rounds: number[],
+ *               share, pos, posAt, tauntAt }
+ * share: the player lets others see their ghost (their choice, from the settings checkbox).
+ */
 const players = new Map();
 let hostId = null;
 let phase = "lobby"; // lobby | intro | play | between | over
@@ -192,6 +196,24 @@ function maybeEndEarly() {
   if (active.length > 0 && active.every((p) => p.done)) endRound();
 }
 
+// ---- ghosts and reactions (purely visual: they never affect scores) -------------------------
+
+/** Where everyone who shares is, 10 times a second, only while a round is being played. */
+const GHOST_MS = 100;
+setInterval(() => {
+  if (phase !== "play") return;
+  const now = Date.now();
+  const ghosts = {};
+  for (const p of players.values()) {
+    if (p.connected && p.share && p.pos && now - p.posAt < 1000) ghosts[p.id] = p.pos;
+  }
+  // Volatile: a phone that's behind skips stale positions instead of queueing them.
+  if (Object.keys(ghosts).length) io.volatile.emit("ghosts", ghosts);
+}, GHOST_MS).unref();
+
+const DEFAULT_TAUNTS = ["😂", "🔥", "😱", "👏"];
+const TAUNTS = new Set(Array.isArray(CONFIG.cast?.taunts) && CONFIG.cast.taunts.length ? CONFIG.cast.taunts.slice(0, 6) : DEFAULT_TAUNTS);
+
 io.on("connection", (socket) => {
   socket.on("hello", ({ token, name } = {}, ack = () => {}) => {
     if (typeof token !== "string" || token.length < 16 || token.length > 200) return ack({ ok: false, error: "Bad token" });
@@ -201,7 +223,7 @@ io.on("connection", (socket) => {
       const clean = String(name ?? "").replace(/\s+/g, " ").trim().slice(0, 20);
       if (!clean) return ack({ ok: false, error: "needs-name" });
       if (players.size >= 16) return ack({ ok: false, error: "full" });
-      p = { id, name: clean, connected: true, total: 0, roundScore: 0, done: true, playing: false, rounds: [] };
+      p = { id, name: clean, connected: true, total: 0, roundScore: 0, done: true, playing: false, rounds: [], share: true, pos: null, posAt: 0, tauntAt: 0 };
       players.set(id, p);
     }
     p.connected = true;
@@ -234,6 +256,32 @@ io.on("connection", (socket) => {
     p.done = true;
     broadcast(true);
     maybeEndEarly();
+  });
+  // The player's own choice: share their ghost with others or not.
+  socket.on("prefs", ({ share } = {}) => {
+    const p = me();
+    if (!p) return;
+    p.share = share !== false;
+    if (!p.share) p.pos = null;
+  });
+  // Where my character (or my finger) is, as fractions of the screen. At most ~15 a second.
+  socket.on("pos", ({ round: r, x, y, k } = {}) => {
+    const p = me();
+    const now = Date.now();
+    if (!p || !p.share || phase !== "play" || r !== round || now - p.posAt < 60) return;
+    const nx = Number(x);
+    const ny = Number(y);
+    if (!Number.isFinite(nx) || !Number.isFinite(ny)) return;
+    const f = (v) => Math.round(Math.min(1, Math.max(0, v)) * 1000) / 1000;
+    p.pos = [f(nx), f(ny), k === "t" ? "t" : "a"]; // a = avatar, t = touch
+    p.posAt = now;
+  });
+  socket.on("taunt", ({ e } = {}) => {
+    const p = me();
+    const now = Date.now();
+    if (!p || !TAUNTS.has(e) || now - p.tauntAt < 1500) return;
+    p.tauntAt = now;
+    io.emit("taunt", { id: p.id, e });
   });
   socket.on("skip", () => {
     if (!isHost()) return;
