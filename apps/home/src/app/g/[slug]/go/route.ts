@@ -1,9 +1,10 @@
 // Humans land here via JS from /g/:slug. Counts the open, then forwards to the live room
-// with its join key. If the room is gone, back to the results page.
+// with its join key (also a finished game still running in its chat VM). If the room is
+// gone, back to the results page.
 
 import { resumeChatVm } from "@/lib/chat-vm";
 import { db } from "@/lib/db";
-import { getGameBySlug, getGroup } from "@/lib/games";
+import { getGameBySlug, getGroup, stillPlayable } from "@/lib/games";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +12,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ slug: string }
   const { slug } = await ctx.params;
   const game = getGameBySlug(slug);
   if (!game) return new Response("Not found", { status: 404 });
-  if (game.status !== "live" || !game.room_url) {
+  if (!stillPlayable(game) || !game.room_url) {
     return new Response(null, { status: 302, headers: { location: `/g/${slug}` } });
   }
   // The chat's VM may be asleep: wake it (~2s) and wait for the game to answer.

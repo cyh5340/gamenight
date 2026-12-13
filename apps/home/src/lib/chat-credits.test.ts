@@ -119,3 +119,30 @@ describe("settling credits", () => {
     expect(chat().out_of_credit_at).toBeNull();
   });
 });
+
+const { createHash } = await import("node:crypto");
+const { recordResults, stillPlayable, getGame } = await import("./games");
+
+describe("when a game ends", () => {
+  const summary = { kind: "generated", title: "T", theme: null, playerCount: 1, roundsPlayed: 3, standings: [{ playerId: "p", name: "Crystal", score: 50, rank: 1 }], awards: [], bestLine: null, startedAt: NOW, endedAt: NOW };
+  const addGame = (id: string, createdAt: number, status = "live") =>
+    db()
+      .prepare("INSERT INTO games (id, slug, group_id, kind, status, created_at, provider, provider_ref, room_url, room_secret_hash) VALUES (?, ?, 'chat', 'generated', ?, ?, 'luxor', 'vm1', ?, ?)")
+      .run(id, `slug-${id}`, status, createdAt, url, createHash("sha256").update("secret").digest("hex"));
+
+  it("keeps the game running in the chat VM for the results screen and Play again", async () => {
+    addGame("g1", NOW);
+    expect(await recordResults("g1", "secret", summary as never)).toBe("ok");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(vm.stopped).toEqual([]);
+    expect(getGame("g1")).toMatchObject({ status: "finished", room_url: url });
+    expect(stillPlayable(getGame("g1")!)).toBe(true);
+  });
+
+  it("stops offering a finished game once a newer game in the chat replaced it", async () => {
+    addGame("g1", NOW);
+    await recordResults("g1", "secret", summary as never);
+    addGame("g2", NOW + 1000, "building");
+    expect(stillPlayable(getGame("g1")!)).toBe(false);
+  });
+});

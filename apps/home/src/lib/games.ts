@@ -484,7 +484,10 @@ export async function recordResults(gameId: string, presentedSecret: string, sum
   if (summary.roundsPlayed > 0) {
     await sendTextAndLink(game.group_id, formatResults(summary), gameLink(game.slug), `results:${game.id}`);
   }
-  void destroyRoom(game.id);
+  // A chat VM keeps serving the finished game: players are looking at the final standings and
+  // may tap "Play again". It costs nothing extra: the VM pauses once everyone has left
+  // (pauseIdleChatVms) and the chat's next game replaces it. Old per-game sandboxes go now.
+  if (!inChatVm(game)) void destroyRoom(game.id);
   return "ok";
 }
 
@@ -492,6 +495,20 @@ export async function recordResults(gameId: string, presentedSecret: string, sum
 function inChatVm(game: GameRow): boolean {
   const g = getGroup(game.group_id);
   return !!g?.vm_ref && game.provider_ref === g.vm_ref;
+}
+
+/**
+ * Can players (re)open this game? Live games, and finished ones still running in their chat's
+ * VM (results screen, "Play again") as long as no newer game in that chat has replaced them.
+ */
+export function stillPlayable(game: GameRow): boolean {
+  if (!game.room_url) return false;
+  if (game.status === "live") return true;
+  if (game.status !== "finished" || !inChatVm(game)) return false;
+  const newer = db()
+    .prepare(`SELECT 1 FROM games WHERE group_id = ? AND id != ? AND created_at > ? AND status IN ('designing','building','live','finished')`)
+    .get(game.group_id, game.id, game.created_at);
+  return !newer;
 }
 
 /**

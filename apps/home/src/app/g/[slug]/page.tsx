@@ -11,7 +11,7 @@ import type { GameSummary } from "@gamenight/shared";
 import { config } from "@/lib/config";
 import { db } from "@/lib/db";
 import { formatEta } from "@/lib/eta";
-import { buildEta, displayTitle, getGameBySlug, getGroup, leaderboard } from "@/lib/games";
+import { buildEta, displayTitle, getGameBySlug, getGroup, leaderboard, stillPlayable } from "@/lib/games";
 import { formatWhen } from "@/lib/when";
 
 export const dynamic = "force-dynamic";
@@ -112,6 +112,13 @@ export default async function GamePage({ params }: Props) {
           <h1>{game.status === "finished" ? "Game over" : "This game has ended"}</h1>
           <p className="muted">Start a new one with /play in your group chat.</p>
         </>
+      )}
+      {stillPlayable(game) && (
+        <p style={{ marginTop: 20 }}>
+          <a className="button" href={`/g/${slug}/go`}>
+            Back to the game
+          </a>
+        </p>
       )}
       <Leaderboard rows={board} />
       <p className="muted" style={{ marginTop: 28, fontSize: ".85rem" }}>
