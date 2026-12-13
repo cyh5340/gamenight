@@ -21,6 +21,8 @@ export type Command =
   | { type: "forget"; n: number | null }
   /** 1:1 only: start a group with these numbers (raw text after /group). */
   | { type: "group"; raw: string }
+  /** 1:1 only: join someone's group code. */
+  | { type: "join"; code: string }
   /** `keyword`: an exact carrier-style keyword (STOP etc.), which Linq itself also enforces. */
   | { type: "optout"; keyword: boolean };
 
@@ -87,6 +89,8 @@ export function parseCommand(raw: string): Command | null {
       case "newgroup":
       case "invite":
         return { type: "group", raw: rest };
+      case "join":
+        return { type: "join", code: rest };
       case "credits":
       case "credit":
       case "balance":
@@ -130,7 +134,7 @@ export const HELP_TEXT = [
   "/play: I invent and build a fresh game for you (or steer it: /play bluffing game about our ski trip)",
   "/stop: end the current game · /new: end it and build a different one",
   "/games: this chat's saved games; reply with a number (or /play 2) to play one again",
-  "/group 555-123-4567, 555-987-6543: text me 1:1 and I'll start a group with your friends (iPhone or Android)",
+  "/group: text me 1:1 for a code; friends text \"join\" + the code to me, then /group go starts a group with everyone (iPhone or Android)",
   "/gamenight fri 9pm: schedule one, 👍 the message to RSVP",
   "/scores: season leaderboard",
   "/credits: this chat's balance; anyone here can top up",

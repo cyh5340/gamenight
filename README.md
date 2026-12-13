@@ -111,7 +111,13 @@ Most "AI-made" games are new themes on a handful of mechanics, so Game Night reu
 
 ### Groups: let the bot start them
 
-A group someone creates on their phone works when it's all-iPhone (iMessage) or all-RCS Android. A mixed iPhone + Android group becomes an MMS group text, which doesn't reach the bot. So the bot can start the group itself: text it 1:1 `/group 555-123-4567, 555-987-6543` and it creates the group through Linq, which mixes iMessage and RCS/SMS in one chat. The first message says who started it and how to opt out (no links, per Linq's first-message rule); opt-outs are never overridden; 8 friends per group and 3 groups per person per day.
+A group someone creates on their phone works when it's all-iPhone (iMessage) or all-RCS Android. A mixed iPhone + Android group becomes an MMS group text, which doesn't reach the bot. So the bot starts groups itself, and people opt in:
+
+1. The host texts the bot 1:1 `/group` and gets a code, e.g. TACO42.
+2. Friends text `join TACO42` (or just `TACO42`) to the bot's number. The host hears "…5258 joined".
+3. The host texts `/group go`: the bot creates one group with everyone (Linq mixes iMessage and RCS/SMS in one chat) and opens it with a link-free welcome that says how to opt out.
+
+Codes last 2 hours; `/group cancel` drops one. `/group <numbers>` adds friends directly if they've texted the bot before (a sandbox line can't text anyone else). Limits: 8 friends per group, 3 groups per person per day. Only chat ids are stored; numbers are looked up from Linq when the group is created.
 
 ### Seeing each other: ghosts and reactions
 

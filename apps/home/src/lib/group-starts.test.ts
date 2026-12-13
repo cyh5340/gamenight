@@ -7,12 +7,12 @@ process.env.GROUP_STARTS_PER_DAY = "2";
 const out = vi.hoisted(() => ({ sent: [] as { chat: string; text: string }[], creates: [] as { from: string; to: string[]; text: string }[], result: { ok: true, chatId: "new-group" } as Record<string, unknown> }));
 vi.mock("./messenger", () => ({
   sendText: async (chat: string, text: string) => (out.sent.push({ chat, text }), { ok: true, messageId: "m" }),
-  dmParticipants: async () => ({ me: "+16507096240", them: "+15550000001" }),
+  dmParticipants: async (chat: string) => ({ me: "+16507096240", them: ({ dm: "+15550000001", "dm-sam": "+15550000002", "dm-ana": "+15550000003" } as Record<string, string>)[chat] ?? "+15550000009" }),
   createGroupChat: async (from: string, to: string[], text: string) => (out.creates.push({ from, to, text }), out.result),
 }));
 
 const { useMemoryDb, db } = await import("./db");
-const { parsePhoneNumbers, groupWelcome, startGroupFromDm } = await import("./group-starts");
+const { parsePhoneNumbers, groupWelcome, startGroupFromDm, openParty, joinParty, goParty, normalizeCode, isActiveCode } = await import("./group-starts");
 const { parseCommand } = await import("./commands");
 
 beforeEach(() => {
@@ -72,7 +72,7 @@ describe("/group from a 1:1 chat", () => {
   it("explains Linq's sandbox rule, and failed attempts don't use up the daily limit", async () => {
     out.result = { ok: false, reason: "not_allowed" };
     for (let i = 0; i < 3; i++) await startGroupFromDm("dm", "5715550123");
-    expect(out.sent.at(-1)!.text).toContain('text "hi" to this number');
+    expect(out.sent.at(-1)!.text).toContain("send /group (no numbers) to get a code");
     out.result = { ok: true, chatId: "new-group" };
     await startGroupFromDm("dm", "5715550123");
     expect(out.sent.at(-1)!.text).toContain("Started a group");
@@ -93,5 +93,44 @@ describe("/group from a 1:1 chat", () => {
 describe("command", () => {
   it("parses /group with its numbers", () => {
     expect(parseCommand("/group 555-123-4567, 555-987-6543")).toEqual({ type: "group", raw: "555-123-4567, 555-987-6543" });
+  });
+});
+
+describe("group codes: friends opt in by texting the bot", () => {
+  const codeFrom = (text: string) => /group code is (\w+)/.exec(text)![1]!;
+
+  it("host gets a code, friends join, /group go starts one group with everyone", async () => {
+    await openParty("dm", 1000);
+    const code = codeFrom(out.sent.at(-1)!.text);
+    expect(out.sent.at(-1)!.text).toContain(`text "join ${code}" to (650) 709-6240`);
+    await joinParty("dm-sam", `join ${code}`, 2000);
+    expect(out.sent.find((m) => m.chat === "dm-sam")!.text).toContain("You're in");
+    expect(out.sent.at(-1)).toEqual({ chat: "dm", text: expect.stringContaining("…0002 joined") });
+    await joinParty("dm-ana", code.toLowerCase(), 3000);
+    await goParty("dm", 4000);
+    expect(out.creates).toEqual([{ from: "+16507096240", to: ["+15550000001", "+15550000002", "+15550000003"], text: groupWelcome("+15550000001") }]);
+    expect(out.sent.at(-1)!.text).toContain("Started your group with 2 friends");
+    // Used up: the code can't be joined again.
+    expect(isActiveCode(code, 5000)).toBe(false);
+    // Only chat ids are stored for members, never their numbers.
+    expect(JSON.stringify(db().prepare("SELECT * FROM party_members").all())).not.toContain("555");
+  });
+
+  it("handles unknown or expired codes, self-joins and going with nobody", async () => {
+    await openParty("dm", 1000);
+    const code = codeFrom(out.sent.at(-1)!.text);
+    await joinParty("dm", code, 1500);
+    expect(out.sent.at(-1)!.text).toContain("your own code");
+    await goParty("dm", 1600);
+    expect(out.sent.at(-1)!.text).toContain("Nobody has joined");
+    await joinParty("dm-sam", code, 1000 + 3 * 3600_000);
+    expect(out.sent.at(-1)!.text).toContain("don't have an active group");
+  });
+
+  it("reads codes the way people type them", () => {
+    expect(normalizeCode("taco42")).toBe("TACO42");
+    expect(normalizeCode("join Taco 42!")).toBe("TACO42");
+    expect(normalizeCode("/join TACO42")).toBe("TACO42");
+    expect(normalizeCode("see you at 42")).toBeNull();
   });
 });

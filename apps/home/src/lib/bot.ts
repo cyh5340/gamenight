@@ -2,7 +2,7 @@ import { createLinqAdapter } from "@linqapp/chat-sdk-adapter";
 import { Chat, type Message, type MessageContext, type Thread } from "chat";
 import { HELP_TEXT, parseBareNumber, parseCommand, type Command } from "./commands";
 import { forgetSavedGame, MENU_WINDOW_MS, savedGamesText } from "./saved-games";
-import { startGroupFromDm } from "./group-starts";
+import { cancelParty, goParty, isActiveCode, joinParty, normalizeCode, openParty, startGroupFromDm } from "./group-starts";
 import { config, FAKE_CHAT } from "./config";
 import {
   cancelScheduled,
@@ -64,9 +64,13 @@ async function handle(thread: Thread, message: Message): Promise<void> {
     // 1:1 texts work too: any command runs as in a group; "play" alone starts a game;
     // anything else gets one short pointer.
     const dmCmd = parseCommand(message.text) ?? menuPick(chatId, message.text) ?? (/^(play|game|go)\b/i.test(message.text.trim()) ? parseCommand("/play") : null);
-    if (dmCmd?.type === "group") return startGroupFromDm(chatId, dmCmd.raw);
+    if (dmCmd?.type === "group") return groupCommand(chatId, dmCmd.raw);
+    if (dmCmd?.type === "join") return joinParty(chatId, dmCmd.code);
+    // "join TACO42" or just "taco42": someone joining a friend's group code.
+    const code = normalizeCode(message.text);
+    if (code && (/^\s*\/?join/i.test(message.text) || isActiveCode(code))) return joinParty(chatId, code);
     if (dmCmd) return run(chatId, dmCmd);
-    await sendText(chatId, "Hey! 🎄 Text /play and I'll make you a party game (/stop ends it, /new swaps it, /help for more). To play with friends, send /group with their numbers and I'll start a group for you.");
+    await sendText(chatId, "Hey! 🎄 Text /play and I'll make you a party game (/stop ends it, /new swaps it, /help for more). To play with friends, send /group: I'll give you a code they text me, then I start a group with everyone.");
     return;
   }
 
@@ -77,6 +81,15 @@ async function handle(thread: Thread, message: Message): Promise<void> {
   if (health === "OPTED_OUT" && cmd?.type !== "optout") setOptedOut(chatId, true);
   if (!cmd) return;
   await run(chatId, cmd);
+}
+
+/** "/group" alone: a code; "/group go": start it; "/group cancel"; "/group <numbers>": add them directly. */
+function groupCommand(chatId: string, raw: string): Promise<void> {
+  const r = raw.trim().toLowerCase();
+  if (!r) return openParty(chatId);
+  if (/^(?:go|start|now|ready|done)$/.test(r)) return goParty(chatId);
+  if (/^(?:cancel|stop|drop)$/.test(r)) return cancelParty(chatId);
+  return startGroupFromDm(chatId, raw);
 }
 
 /** A bare "2" right after /games picks that game (any other time it's just conversation). */
@@ -145,8 +158,9 @@ async function run(chatId: string, cmd: Command): Promise<void> {
     case "credits":
       return creditsReply(chatId);
     case "group":
-      // Groups are started from a 1:1 chat (this already is a group).
-      await sendText(chatId, "You're already in a group 🙂 To start another one, text me 1:1: /group followed by your friends' numbers.");
+    case "join":
+      // Group codes work in 1:1 chats (this already is a group).
+      await sendText(chatId, "That works in a 1:1 text with me: /group gets a code, and friends text \"join\" plus the code to me.");
       return;
     case "games":
       await sendText(chatId, savedGamesText(chatId));

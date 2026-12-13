@@ -1,5 +1,12 @@
 # Changelog
 
+## Group codes: friends opt in by texting the bot (2026-12-13)
+
+- `/group` (1:1) gives the host a code like TACO42; friends text "join TACO42" (or just the code) to the bot's number; the host texts `/group go` and the bot creates one group with everyone, iPhone and Android mixed. `/group cancel` drops the code; codes last 2 hours.
+- Why: on a sandbox line Linq only lets the bot text people who texted it first (error 2008), and the opt-in flow is better consent anyway: nobody is added to a group without texting the bot themselves. The group is created once everyone's in, because Linq can only add people to an existing group when it's iMessage-only.
+- Privacy: only chat ids are stored for the host and joiners; their numbers are looked up from Linq when the group is created. The host is told "…5258 joined" (last 4 digits).
+- `/group <numbers>` still works for friends who've texted the bot before.
+
 ## /group: the bot starts the group chat (2026-12-13)
 
 - Found in testing: a group someone creates on their phone with mixed iPhone + Android members is an MMS group text ("Text message" on Android), and nothing from it reached our Linq line. RCS-only and iMessage-only groups do arrive.

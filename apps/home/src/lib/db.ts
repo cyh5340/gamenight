@@ -205,6 +205,21 @@ function migrate(conn: DatabaseSync): void {
     plays INTEGER NOT NULL DEFAULT 1
   )`);
   conn.exec("CREATE INDEX IF NOT EXISTS saved_games_group ON saved_games(group_id, last_played_at)");
+  // Group codes (/group, then friends text "join CODE"). Only chat ids are kept, never phone
+  // numbers: they're looked up from Linq when the group is created.
+  conn.exec(`CREATE TABLE IF NOT EXISTS parties (
+    code TEXT PRIMARY KEY,
+    host_chat_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    group_chat_id TEXT
+  )`);
+  conn.exec(`CREATE TABLE IF NOT EXISTS party_members (
+    code TEXT NOT NULL REFERENCES parties(code),
+    dm_chat_id TEXT NOT NULL,
+    joined_at INTEGER NOT NULL,
+    PRIMARY KEY (code, dm_chat_id)
+  )`);
   // Groups the bot started for someone (/group). Who asked is a keyed hash, never the number.
   conn.exec(`CREATE TABLE IF NOT EXISTS group_starts (
     requester TEXT NOT NULL,
