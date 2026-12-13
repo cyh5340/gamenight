@@ -1,98 +1,213 @@
 # 🎄 Game Night
 
-Party games for iMessage group chats. Add the Game Night number to your group, type `/play`, tap the link, and play on your phone. Nothing to install, no accounts. When the game ends, the results land back in the chat.
+**Text a phone number, get a brand-new multiplayer party game a few minutes later.**
 
-Built for **Merry Shipmas (NERDCONF)** on [Linq](https://docs.linqapp.com/channel/imessage) (iMessage) and [Luxor Sandbox](https://luxor.ai/docs/sandbox/quickstart).
+Game Night is an iMessage bot. Text it `/play` (1:1 or in a group chat) and two AI agents get to work. One invents a party game for your group, the other writes and deploys it in its own cloud sandbox. Then the bot texts back a link. Everyone taps it, plays on their phone (no app, no account), and the results come back to the chat.
 
-## Starting code (disclosure)
+Built for **Merry Shipmas (NERDCONF)** on [Linq](https://docs.linqapp.com/channel/imessage) (iMessage API) and [Luxor Sandbox](https://luxor.ai/docs/sandbox/quickstart) (cloud VMs), with OpenAI models.
 
-The first commit (`ccfdf11`) is the **unmodified output of the Vercel Chat SDK scaffold**:
+> **Starting code disclosure:** the first commit (`ccfdf11`) is the unmodified output of `pnpm create chat-sdk@latest home --adapter linq memory -y` (create-chat-sdk 0.7.2): a Next.js webhook route, a ~20-line echo bot, an in-memory state adapter, and agent docs (`AGENTS.md`, `CLAUDE.md`, `.claude/skills`, `.agents/skills`). Everything else was written after that commit. No other templates were used.
 
-```
-pnpm create chat-sdk@latest home --adapter linq memory -y   # create-chat-sdk 0.7.2
-```
+---
 
-That produced `apps/home/` with a Next.js webhook route, a ~20-line echo bot (`src/lib/bot.ts`), an in-memory state adapter, and agent docs (`AGENTS.md`, `CLAUDE.md`, `.claude/skills`, `.agents/skills`). Everything else in this repo was written after that commit. No other templates were used. Third-party libraries are listed in each `package.json`.
+## Contents
+
+1. [Using it](#using-it)
+2. [How it works](#how-it-works)
+3. [Repo layout](#repo-layout)
+4. [Set it up yourself](#set-it-up-yourself)
+5. [Local development](#local-development)
+6. [Operating it](#operating-it)
+7. [Privacy and safety](#privacy-and-safety)
+8. [Known limitations](#known-limitations)
+
+---
+
+## Using it
+
+Text the bot's number. In a **1:1 chat**, `play` on its own works. In a **group chat**, use the slash commands (plain chatter is ignored, so the bot never hijacks a conversation).
+
+| Text | What happens |
+|---|---|
+| `/play` | Builds a fresh game. Instant reply: *"🎄 Got it! … ready in about 4 min"*. A few minutes later: *"🎮 [Title] is ready! …"* plus a link. |
+| `/play <idea>` | Steers the design, e.g. `/play bluffing game about our ski trip`. |
+| `/stop` (or "stop game") | Ends the current game, whether it's being built or already live, and shuts its sandbox down. |
+| `/new [idea]` (or "new game") | Stops the current game and builds a different one. |
+| `/gamenight fri 9pm` | Schedules a game night. 👍 the bot's message to RSVP; the game is built at that time. |
+| `/cancel` | Cancels a scheduled game night. |
+| `/scores` | The chat's season leaderboard. |
+| `/mute`, `/unmute` | Turns the "it's been quiet, want a game?" nudges off/on. |
+| `help` or `/help` | Lists the commands. |
+
+**Each chat has its own game.** `/stop` only affects the chat it's sent in; two people texting the number separately never affect each other. In a group, everyone shares one game.
+
+**Timing** (measured on Luxor): about **3–4.5 minutes** from `/play` to the link. That's design ~30–55s, build ~2.5–3 min, tests ~20s, deploy ~1s. The quoted estimate is the median of the last 10 builds.
+
+> ⚠️ A plain uppercase `STOP` by itself is Linq's opt-out keyword ("stop messaging me"), not "stop the game". Use `/stop`.
+
+---
 
 ## How it works
 
-Every `/play` gets a brand-new game, invented and built on the spot by two agents:
+```mermaid
+sequenceDiagram
+    participant P as Phone (iMessage)
+    participant L as Linq
+    participant H as Home sandbox (Luxor, always on)
+    participant O as OpenAI
+    participant G as Game sandbox (Luxor, one per game)
 
-1. **Linq agent** (`apps/home/src/lib/agents/linq-agent.ts`), on the chat side. It reads only what was typed after `/play`, the group's size and its recent game titles (never chat history). It asks OpenAI (Responses API, strict JSON schema) to design a game that fits the Luxor sandbox's limits, and writes a build prompt.
-2. **Luxor agent** (`apps/home/src/lib/agents/luxor-agent.ts`) restores a sandbox from the builder snapshot and runs **OpenAI's Codex CLI** (`codex exec`, preinstalled on Luxor's base image) in it against a build contract (`agents/contract.ts`) and a starter kit (`apps/room/kit`). The build must pass a self-test where bot players finish a full game. The agent then starts the game, exposes its port and returns the preview URL.
-3. The Linq side posts the stable `/g/:slug` link in the chat. When the game ends it posts the results back to home, the bot shares them, and the sandbox is terminated.
-
-The OpenAI key never enters the sandbox. The VM only sees `secrets://OPENAI_API_KEY`, and Luxor's transparent injection swaps in the real key outside the VM. The room secret and join key are given only to the game process, not to the build agent.
-
+    P->>L: "/play"
+    L->>H: webhook (signed, Standard Webhooks)
+    H-->>P: "🎄 Got it! … about 4 min" (via Linq API, <1s)
+    H->>O: Linq agent: design a game (structured JSON)
+    H->>G: Luxor agent: restore snapshot, run Codex CLI
+    G->>O: Codex writes the game (key injected by Luxor)
+    H->>G: selftest + platform multiplayer check, start, expose port
+    H-->>P: "🎮 Title is ready!" + link /g/:slug
+    P->>G: players join (Socket.IO)
+    G->>H: results (per-room secret)
+    H-->>P: winner, best line, roast + link
+    H->>G: terminate sandbox
 ```
- iMessage group ──► Linq ──webhook (Standard Webhooks HMAC)──► HOME sandbox (sticky, one)
-      ▲                                                        ├─ Chat SDK + Linq adapter: verify, parse, route
-      │                                                        ├─ commands: /play /gamenight /scores /mute /help
-      │◄──────── Linq API (text, then link part) ──────────────┤
-      │                                                        ├─ SQLite in ~/gamenight-data (counts, games, results)
-      │                                                        ├─ scheduler: game nights, room expiry, nudges
-      │   /g/:slug  (stable link + Open Graph preview)         ├─ RoomProvider: Local (dev) | Luxor (prod)
-      │        │                                               └─ POST /api/rooms/:id/results (per-room secret)
-      │        ▼  (JS forward + join key)                                    ▲
- Players' phones ──Socket.IO (polling → WebSocket)──► ROOM sandbox (one per game, ~4h max) ─┘
-                                                      ├─ authoritative game state + server timers
-                                                      └─ Preact client, same origin
-```
 
-- Every link in chat points at `/g/:slug` on home, never at a room URL (room URLs die with the room). While a game is live the page forwards players to the room; afterwards it shows results and the season leaderboard.
-- The forward is done in JS, so link-preview fetchers, which don't run JS, always see the Open Graph tags (`🎄 Game Night: Who Said It?`).
-- Games are pure state machines in `packages/shared` (`reduce`, `tick`, `view`, `summarize`), unit tested. The room server just runs them.
+### The two agents
+
+| | **Linq agent** — decides *what* to play | **Luxor agent** — *builds and hosts* it |
+|---|---|---|
+| Code | [`apps/home/src/lib/agents/linq-agent.ts`](apps/home/src/lib/agents/linq-agent.ts) | [`apps/home/src/lib/agents/luxor-agent.ts`](apps/home/src/lib/agents/luxor-agent.ts) |
+| Model | OpenAI Responses API with a strict JSON schema (`LLM_MODEL`, default `gpt-5.5`) | OpenAI Codex CLI (`codex exec`), preinstalled on Luxor's base image |
+| Input | Only the text after `/play`, group size, and recent game titles. Never chat history. | The design: title, rules, screens, scoring |
+| Output | `{ title, tagline, theme, buildPrompt, estMinutes }` | A public URL for a running, tested game |
+
+### Every game must pass three gates before a link is sent
+
+1. **Build rules** ([`contract.ts`](apps/home/src/lib/agents/contract.ts)): what fits a Luxor sandbox (one process, one port, phone-friendly turn-based play for 3–16 players, no outside internet at runtime, ~4h lifetime), plus the plumbing Game Night needs (join key, reconnect to the same seat, results callback). Codex builds on a starter kit ([`apps/room/kit`](apps/room/kit)) that already has that plumbing.
+2. **Self-test:** a script Codex writes in which 3+ bot players finish a full game over real sockets.
+3. **Platform multiplayer check:** written fresh into the sandbox at check time, so Codex can't edit it. Three players join with different tokens and each must see all three names; a wrong room key must be refused.
+
+If gate 2 or 3 fails, Codex gets the failure output for one repair attempt. If it fails again, the chat gets *"😵 The game I was building fell apart"* instead of a broken link.
+
+### Links, results, cleanup
+
+- The chat only ever gets `/g/:slug` links on the home server, never raw sandbox URLs (those die with the sandbox). While a game builds, the page shows the time remaining. While it's live, the page forwards to the game. Afterwards, it shows results and the season leaderboard. The page has Open Graph tags so iMessage renders a preview card.
+- When a game ends, it POSTs its results to home with a per-room secret. Home posts a short summary to the chat and terminates the sandbox. Every game sandbox also has a 4-hour maximum lifetime as a cost backstop.
+- If the home server restarts mid-build (e.g. during a deploy), interrupted builds resume automatically on startup. A build stuck for more than 30 min (the build and repair limits plus margin) is scrapped and the chat is told to try again.
+
+---
 
 ## Repo layout
 
 ```
-apps/home        Next.js: bot, webhook route, /g/:slug pages, results API, scheduler, fake chat (/dev/chat)
-apps/room        Express + Socket.IO game server and Vite + Preact phone client (one origin/port)
-packages/shared  Types, game state machines, scoring, socket protocol, chat copy (vitest)
-apps/room/kit    Starter every generated game is built on (plumbing: health, join key, tokens, results)
-scripts/         dev.ts (local dev), build-builder-snapshot.ts, rooms-cleanup.ts
+apps/home/                 Next.js app that runs in the always-on home sandbox
+  src/lib/bot.ts           receives Linq webhooks (Chat SDK + Linq adapter), routes commands
+  src/lib/commands.ts      command parsing (+ tests)
+  src/lib/games.ts         game lifecycle: start, stop, schedule, results, leaderboard, recovery
+  src/lib/agents/          linq-agent.ts, luxor-agent.ts, contract.ts (build rules + platform check)
+  src/lib/messenger.ts     outbound texts via the Linq SDK (link parts, opt-out handling)
+  src/lib/db.ts            SQLite (node:sqlite) in ~/gamenight-data
+  src/lib/scheduler.ts     game-night launches, sandbox expiry, nudges, restart recovery
+  src/app/g/[slug]/        the link page (+ preview image)
+  src/app/api/             webhooks, results callback, health
+  src/app/dev/chat/        fake group chat for local testing
+apps/room/kit/             starter that every generated game is built on (copied into each game sandbox)
+apps/room/                 built-in "Who Said It?" game, used by the free local builder in dev
+packages/shared/           shared types + the Who Said It? state machine (tested)
+scripts/                   setup and deploy tools (see below)
 ```
 
-## Run it locally
+---
 
-Requires Node ≥ 22.13 (uses the built-in `node:sqlite`) and pnpm.
+## Set it up yourself
+
+### 1. Accounts and keys you need
+
+| Service | What for | Where to get it | `.env` variable |
+|---|---|---|---|
+| **Linq** | The iMessage phone number and API | [dashboard.linqapp.com/api-tooling](https://dashboard.linqapp.com/api-tooling) → Generate new token | `LINQ_API_KEY` |
+| **Luxor** | Cloud sandboxes for the home server and every game | [app.luxor.ai](https://app.luxor.ai) → Sandbox → API Keys (key starts with `lx_`) | `LUXOR_API_KEY` |
+| **OpenAI** | Designs games (Linq agent) and writes them (Codex) | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) | `OPENAI_API_KEY` |
+
+You also need **Node ≥ 22.13** and **pnpm** on your laptop.
+
+### 2. Fill in `.env`
 
 ```bash
 pnpm install
-pnpm dev        # home on :3000, rooms on :8100+, prints a LAN URL + QR code
-pnpm test       # all unit tests
+cp .env.example .env      # then paste the three keys above
 ```
 
-Locally, `GAME_BUILDER=local` (the default) skips Luxor and serves the built-in Who Said It? room, so the whole loop runs at no cost. Without `OPENAI_API_KEY`, the Linq agent returns a canned spec.
+You don't fill in the rest by hand:
 
-With no `LINQ_API_KEY`, `pnpm dev` runs in **fake chat mode**. Open `/dev/chat` (on your laptop or by scanning the QR code), pick a fake member, and type `/play`. The fake chat sends real signed Linq-format webhooks into the bot, and the bot answers through the real Linq SDK pointed at a local stand-in API, so the whole path is exercised without a token. Tap the link to play from real phones on the same Wi-Fi.
+| Variable | Filled by |
+|---|---|
+| `HASH_SECRET`, `ADMIN_TOKEN` | Any random string (`openssl rand -base64 32`) |
+| `ROOM_SNAPSHOT_ID` | `pnpm snapshot:builder` |
+| `PUBLIC_URL`, `LINQ_WEBHOOK_SECRET`, `LINQ_WEBHOOK_SUBSCRIPTION_ID`, `LUXOR_HOME_SESSION_ID` | `pnpm deploy:home` |
+| Everything else | Optional; defaults are documented in [`.env.example`](.env.example) |
 
-Bot players for testing: `pnpm --filter @gamenight/room sim --url http://localhost:8100 --key <k> --players 4`.
+Set `GAME_BUILDER=luxor` to build real games on Luxor (the default `local` is for development).
 
-## Deploy (Luxor, no Vercel/GitHub needed)
+### 3. Run these once, in order
 
-The sandboxes host everything. With `.env` filled in (see `.env.example`):
+| Command | What it does | Cost |
+|---|---|---|
+| `pnpm luxor:check` | Creates one tiny throwaway sandbox and reports whether your workspace network is restricted and what it can reach. | fractions of a cent |
+| `pnpm setup:secrets` | Saves `OPENAI_API_KEY` as a Luxor secret plus a policy, so game sandboxes can use the key without it ever entering the VM. | free |
+| `pnpm snapshot:builder` | Prepares the snapshot every game sandbox starts from (base image + starter kit). Saves `ROOM_SNAPSHOT_ID`. | a few sandbox-minutes + storage |
+| `pnpm deploy:home` | Creates the always-on home sandbox, uploads and builds the committed code, gets its public URL, registers the Linq webhook, and runs the server under systemd. | ~$2/day while running |
+
+Then text your Linq number `/play`.
+
+> **Only committed code is deployed.** `deploy:home` uploads `git HEAD`, so commit first. Rerun it after each change; it's safe to repeat.
+
+---
+
+## Local development
+
+No keys, no cost, no real texts:
 
 ```bash
-pnpm luxor:check        # one tiny throwaway sandbox: network mode + what it can reach (cents)
-pnpm setup:secrets      # saves OPENAI_API_KEY as a Luxor secret + injection policy for the build agent
-pnpm snapshot:builder   # builder snapshot for generated games; saves ROOM_SNAPSHOT_ID to .env
-pnpm deploy:home        # sticky home sandbox: upload HEAD, build, public URL, Linq webhook, systemd
-pnpm rooms:cleanup --dry-run   # list/terminate orphaned game sandboxes
+pnpm dev     # prints a LAN URL + QR code
 ```
 
-`deploy:home` generates `PUBLIC_URL` from the sandbox's preview URL, registers the Linq webhook at `PUBLIC_URL/api/webhooks/linq`, and writes `PUBLIC_URL`, `LINQ_WEBHOOK_SECRET`, `LINQ_WEBHOOK_SUBSCRIPTION_ID` and `LUXOR_HOME_SESSION_ID` back into `.env`. It's idempotent: rerun it after each commit to redeploy. `--fake-chat` deploys without real Linq traffic, and `--no-webhook` skips the webhook step.
+Open **`/dev/chat`** on your laptop (or scan the QR code with your phone). It's a fake group chat that sends real signed Linq-format webhooks into the real bot, which replies through the real Linq SDK pointed at a local stand-in API. `pnpm dev` uses the **local builder**: instead of generating a game on Luxor it serves the built-in Who Said It? game, so the whole loop runs instantly and free. To test real generation locally, set `DEV_GAME_BUILDER=luxor`.
 
-## Configuration
+```bash
+pnpm test        # unit tests (commands, time parsing, ETA, game logic, room server)
+pnpm typecheck
+```
 
-See [`.env.example`](.env.example). Secrets come from environment variables only.
+---
 
-## Privacy
+## Operating it
 
-- The bot receives every group message through Linq webhooks. It **never stores message text**. It keeps per-group daily message **counts** (for activity metrics) and a keyed hash of each sender's Linq handle id (to count unique members and RSVPs). No phone numbers are stored.
-- Game content (the lines players write) is typed into the game itself, not taken from chat history. It's kept only in the game summary (e.g. the funniest line).
-- Opt-out: exact `STOP`/`UNSUBSCRIBE`/etc. (and phrases like "please stop messaging us") make the bot go quiet in that group, with one confirmation. Nudges are at most one per 7 days after 5 quiet days, never to muted groups, and never twice without a reply in between. `/mute` turns nudges off.
+| Task | How |
+|---|---|
+| Ship a code change | commit, then `pnpm deploy:home` |
+| See running sandboxes / kill leftovers | `pnpm rooms:cleanup --dry-run`, then without `--dry-run` |
+| Stop a game as a player | text `/stop` |
+| Check the server is up | `curl $PUBLIC_URL/api/health` → `{"ok":true,"sha":"<deployed commit>"}` |
 
-## Status
+**Costs** at Luxor list price: the home sandbox is ~$2/day. Each game sandbox (2 vCPU / 4 GB) is ~$0.17/hour and is terminated when results arrive, on `/stop`, or after 4 hours at most. OpenAI usage per build isn't capped by Codex; each Codex run is limited to 12 minutes instead (24 with the repair pass).
 
-See [CHANGELOG.md](CHANGELOG.md). Milestones: M0 local playable ✅ · M1 Luxor rooms · M2 real Linq · M3 Game 2, nudges, OG polish · M4 metrics, load test, demo.
+---
+
+## Privacy and safety
+
+- **No message text is stored.** The bot keeps per-chat daily message *counts* and a keyed hash of each sender's Linq handle id. No phone numbers.
+- **Game content comes from players**, typed into the game, never from chat history. The Linq agent only sees the text after `/play`.
+- **The OpenAI key never enters a game sandbox.** The VM only sees `secrets://OPENAI_API_KEY`; Luxor swaps in the real key outside the VM, only for `api.openai.com`. Room secrets go to the game process, not to the build agent.
+- **Webhooks are verified** (Standard Webhooks HMAC). Forged requests get 401.
+- **Opt-out:** `STOP`, `UNSUBSCRIBE` and similar (and phrases like "please stop messaging us") silence the bot in that chat, with one confirmation, following [Linq's best practices](https://docs.linqapp.com/channel/imessage/getting-started/best-practices/). Nudges: at most one per 7 days, only after 5 quiet days, never to muted chats, and never twice without a reply in between.
+
+---
+
+## Known limitations
+
+- **Deploying home interrupts builds in progress.** They resume automatically after the restart, but those players wait a few extra minutes.
+- **Multiplayer is guaranteed at the lobby level** (the platform check). Whether the rounds themselves are fully interactive relies on Codex's own self-test.
+- **No per-build spend cap** for Codex (the CLI has no such flag); the 12-minute timeout per Codex run is the backstop.
+- Codex first tries a WebSocket connection, which Luxor's key-injection proxy doesn't support, then falls back to HTTPS (~7s).
+
+See [CHANGELOG.md](CHANGELOG.md) for the full history.

@@ -10,8 +10,8 @@ import { designGame } from "./agents/linq-agent";
 import { estimateBuildMs, formatEta } from "./eta";
 import { formatWhen } from "./when";
 
-/** Build cap (12 min) + tests + deploy, with margin. Past this a build is presumed dead. */
-const BUILD_STALE_MS = 20 * 60_000;
+/** Build (12 min) + one repair pass (12 min) + tests + deploy, with margin. Past this a build is presumed dead. */
+const BUILD_STALE_MS = 30 * 60_000;
 /** On restart, in-flight builds younger than this are resumed; older ones get an apology. */
 const RESUME_WINDOW_MS = 60 * 60_000;
 

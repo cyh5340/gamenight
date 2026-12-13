@@ -1,5 +1,10 @@
 # Changelog
 
+## Docs rewrite (2026-12-13)
+
+- README rewritten around using it (commands, timing, per-chat games), how it works (sequence diagram, the two agents, the three gates), setup (which accounts and keys, what each script does and costs), local dev, operations, privacy, and known limitations.
+- Fixed: the stuck-build timer (20 min) could kill a healthy build that needed its repair pass (up to 24 min). It's now 30 min.
+
 ## Restart-safe builds (2026-12-13)
 
 - Bug: deploying (which restarts the home server) killed in-flight builds, leaving games stuck in `designing`; `/play` then answered "still cooking" for up to 30 min. Found on a real tester's chat.
