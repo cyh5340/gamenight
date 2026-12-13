@@ -6,6 +6,7 @@
 - New: text the bot 1:1 `/group 555-123-4567, 555-987-6543` and it starts the group through Linq (`POST /v3/chats` with several `to` handles), which mixes services in one chat (iMessage for iPhones, RCS/SMS for Android).
 - The first message has no link (Linq rejects that, error 1005), says who started the group (last 4 digits) and how to opt out. Opt-outs are never overridden. Limits: 8 friends per group, 3 groups per person per day (`GROUP_MAX_INVITES`, `GROUP_STARTS_PER_DAY`). Who asked is stored only as a keyed hash.
 - Open question for Linq: can the line receive person-created MMS group texts at all?
+- Fixed after the first real try: Linq answered 403 / code 2008 "Recipient not allowed" (sandbox lines can only text people who texted them first). The bot now explains that (ask friends to text "hi" first), and only groups that were actually created count toward the daily limit; failed attempts used to lock people out.
 
 ## Ghosts, reactions and privacy checkboxes (2026-12-13)
 

@@ -129,7 +129,7 @@ export async function dmParticipants(chatId: string): Promise<{ me: string; them
   }
 }
 
-export type CreateGroupResult = { ok: true; chatId: string } | { ok: false; reason: "opted_out" | "rejected" | "error"; detail?: string };
+export type CreateGroupResult = { ok: true; chatId: string } | { ok: false; reason: "opted_out" | "not_allowed" | "rejected" | "error"; detail?: string };
 
 /**
  * Start a group chat from our line (Linq: POST /v3/chats with several `to` handles). Linq picks
@@ -146,6 +146,8 @@ export async function createGroupChat(from: string, to: string[], text: string):
   } catch (e) {
     const code = linqErrorCode(e);
     if (code === 2024) return { ok: false, reason: "opted_out" };
+    // 2008 "Recipient not allowed": on a sandbox line, people must text us first (Linq error reference).
+    if (code === 2008) return { ok: false, reason: "not_allowed" };
     const status = (e as { status?: number }).status;
     console.warn(`[messenger] group create failed (status ${status}, code ${code})`);
     return { ok: false, reason: status && status >= 400 && status < 500 ? "rejected" : "error", detail: code ? String(code) : undefined };

@@ -69,6 +69,15 @@ describe("/group from a 1:1 chat", () => {
     expect(out.sent.at(-1)!.text).toContain("daily max");
   });
 
+  it("explains Linq's sandbox rule, and failed attempts don't use up the daily limit", async () => {
+    out.result = { ok: false, reason: "not_allowed" };
+    for (let i = 0; i < 3; i++) await startGroupFromDm("dm", "5715550123");
+    expect(out.sent.at(-1)!.text).toContain('text "hi" to this number');
+    out.result = { ok: true, chatId: "new-group" };
+    await startGroupFromDm("dm", "5715550123");
+    expect(out.sent.at(-1)!.text).toContain("Started a group");
+  });
+
   it("never overrides an opt-out", async () => {
     out.result = { ok: false, reason: "opted_out" };
     await startGroupFromDm("dm", "5551234567");

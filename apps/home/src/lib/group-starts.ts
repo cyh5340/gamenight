@@ -73,7 +73,8 @@ export async function startGroupFromDm(dmChatId: string, raw: string, now = Date
     return;
   }
   const requester = memberHash(people.them);
-  const today = (db().prepare("SELECT COUNT(*) n FROM group_starts WHERE requester = ? AND created_at > ?").get(requester, now - DAY_MS) as { n: number }).n;
+  // Only groups that were actually created count (a failed attempt texts nobody).
+  const today = (db().prepare("SELECT COUNT(*) n FROM group_starts WHERE requester = ? AND chat_id IS NOT NULL AND created_at > ?").get(requester, now - DAY_MS) as { n: number }).n;
   if (today >= config.groupStarts.perPersonPerDay) {
     await sendText(dmChatId, `You've started ${today} groups today, which is the daily max. Try again tomorrow, or use one of those groups!`);
     return;
@@ -86,7 +87,9 @@ export async function startGroupFromDm(dmChatId: string, raw: string, now = Date
       dmChatId,
       res.reason === "opted_out"
         ? "One of those numbers has asked not to get texts from me, so I can't start that group. Try without them?"
-        : res.reason === "rejected"
+        : res.reason === "not_allowed"
+          ? `I can only add people who've texted me before (this number is still in test mode). Ask ${others.length === 1 ? "your friend" : "each friend"} to text "hi" to this number, then send /group again.`
+          : res.reason === "rejected"
           ? "Linq wouldn't start that group. Double-check the numbers and try again?"
           : "Something went wrong starting the group. Try again in a minute?",
     );
