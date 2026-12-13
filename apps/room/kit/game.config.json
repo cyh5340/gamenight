@@ -1,0 +1,16 @@
+{
+  "_describe": {
+    "title": "Game name shown on every screen",
+    "tagline": "One line under the title",
+    "palette": "Colors used by the canvas and UI",
+    "cast": "Emoji for the things on screen",
+    "copy": "All on-screen text the player reads",
+    "tuning": "Numbers that change how the game feels"
+  },
+  "title": "Untitled game",
+  "tagline": "A tiny game for your chat",
+  "palette": { "background": "#0f3d2e", "surface": "#17221e", "text": "#eef3f0", "accent": "#ff4d5e", "highlight": "#f5b700" },
+  "cast": { "player": "🦌" },
+  "copy": { "join": "Join", "start": "Start", "waiting": "Waiting for the host…", "gameOver": "Game over!" },
+  "tuning": { "rounds": 3, "roundSeconds": 30 }
+}

@@ -52,6 +52,11 @@ ${SANDBOX_LIMITS}
 12. Content comes only from the game itself and what players type into it. Keep it friendly; no slurs, no sexual content.
 13. Write \`selftest.mjs\` and an npm script \`"selftest": "node selftest.mjs"\` that starts the server on a random port, connects as many bot players as BUILD_PROMPT.md plans (at least 1; if that's 1, also run a 3-bot game to prove extra joiners don't break it) with socket.io-client (already in node_modules), plays a COMPLETE game to the end through the real socket protocol (use short timers via an env var if needed; bots send the score updates/actions a real player's canvas would send), asserts that a results summary matching the shape above was produced, then exits 0. Also syntax-check every client .js file (e.g. \`node --check public/*.js\`). Run it and iterate until it passes.
 
+## Customization (games are saved and re-themed for other people; the platform checks this)
+14. Everything a player would notice lives in \`game.config.json\` (the starter has one): \`title\`, \`tagline\`, \`palette\` (colors), \`cast\` (the emoji for every character/object on screen), \`copy\` (every piece of on-screen text: buttons, instructions, round intros, award names, game-over lines), and \`tuning\` (numbers that change how it feels: rounds, roundSeconds, speeds, spawn rates, target sizes...). Add keys freely, and describe each top-level key in \`_describe\`.
+15. Code reads all of that from the config (server: the starter's \`CONFIG\` export; client: \`fetch("/config.json")\`). Never hard-code the title, colors, emoji or on-screen text in code; the platform rejects a game whose client files contain the config's title. Clamp tuning values to safe ranges so any reasonable config works (e.g. rounds 1-10, roundSeconds 10-120). Keep the starter's browser tab title format, \`<config title> · Game Night\`: the project is Game Night and every game carries the brand.
+16. Someone will later swap in a different config to make this game theirs (new title, colors, cast, wording and tuning) without changing code, so make the config expressive: e.g. if the game has "falling ornaments", the ornament emoji, its name in the copy, and its fall speed are all config.
+
 ## Presence protocol (the platform checks this before deploying with 3 test players, whatever the planned player count; keep it exactly)
 - Client -> server: \`hello\` with \`{ token, name }\` and an ack callback. The ack is \`{ ok: true, playerId }\` once seated (\`{ ok: false, error: "needs-name" }\` if a new token sends no name).
 - Server -> client: a \`state\` event sent to EVERY connected socket whenever anyone joins, leaves or anything changes. Its payload is an object that always includes \`players\`: an array with one entry \`{ id, name, ... }\` per seated player (everyone, not just you), plus \`you\` (your playerId) and \`hostId\`. Every phone must show everyone else who joined.
@@ -70,10 +75,13 @@ The starter already does all of this; extend the state payload with your game's 
  */
 export const ACCEPTANCE_SCRIPT = String.raw`
 import { spawn } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { io } from "socket.io-client";
 
 const PORT = 8090, KEY = "acceptance-key-123";
-const server = spawn("node", ["server.js"], { cwd: process.argv[2], env: { ...process.env, PORT: String(PORT), ROOM_KEY: KEY, HOME_URL: "", RESULTS_URL: "" }, stdio: ["ignore", "inherit", "inherit"] });
+const gameDir = process.argv[2];
+const server = spawn("node", ["server.js"], { cwd: gameDir, env: { ...process.env, PORT: String(PORT), ROOM_KEY: KEY, HOME_URL: "", RESULTS_URL: "" }, stdio: ["ignore", "inherit", "inherit"] });
 const fail = (msg) => { console.error("ACCEPTANCE FAIL: " + msg); server.kill(); process.exit(1); };
 const timer = setTimeout(() => fail("timed out after 25s"), 25000);
 const url = "http://127.0.0.1:" + PORT;
@@ -110,6 +118,13 @@ for (;;) {
   if (Date.now() > deadline) fail("players don't all see each other. Latest states: " + JSON.stringify(ps.map((p) => ({ player: p.name, players: p.latest && p.latest.players }))).slice(0, 1500));
   await new Promise((r) => setTimeout(r, 200));
 }
+const fileConfig = JSON.parse(readFileSync(join(gameDir, "game.config.json"), "utf8"));
+const served = await (await fetch(url + "/config.json")).json().catch(() => null);
+if (!served || typeof served.title !== "string" || served.title !== fileConfig.title) fail("/config.json must serve game.config.json (got " + JSON.stringify(served && served.title) + ")");
+for (const f of readdirSync(join(gameDir, "public"))) {
+  if (!/\.(js|html|mjs)$/.test(f)) continue;
+  if (readFileSync(join(gameDir, "public", f), "utf8").includes(fileConfig.title)) fail("public/" + f + " hard-codes the title '" + fileConfig.title + "'; read it from /config.json");
+}
 const health = await (await fetch(url + "/healthz")).json().catch(() => null);
 if (!health || health.ok !== true || typeof health.connected !== "number" || health.connected < 3) fail("/healthz must return {ok:true, connected:<sockets>}; got " + JSON.stringify(health));
 const bad = io(url, { auth: { k: "wrong-key" }, transports: ["polling"], forceNew: true });
@@ -118,6 +133,6 @@ await new Promise((resolve) => {
   bad.on("connect_error", () => resolve());
   setTimeout(resolve, 3000);
 });
-console.log("ACCEPTANCE PASS: 3 players see each other; healthz reports connections; wrong key refused");
+console.log("ACCEPTANCE PASS: 3 players see each other; config served, not hard-coded; healthz reports connections; wrong key refused");
 clearTimeout(timer); for (const p of ps) p.socket.close(); bad.close(); server.kill(); process.exit(0);
 `;

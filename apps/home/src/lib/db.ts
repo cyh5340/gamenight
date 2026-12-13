@@ -86,6 +86,24 @@ CREATE TABLE IF NOT EXISTS results (
   PRIMARY KEY (game_id, player_key)
 );
 
+-- Game library: every fresh build that passes the checks is saved here and can be re-themed
+-- (new game.config.json) for other people without another code build.
+CREATE TABLE IF NOT EXISTS templates (
+  id TEXT PRIMARY KEY,
+  source_game_id TEXT,
+  title TEXT NOT NULL,
+  style TEXT NOT NULL,               -- arcade | party
+  mechanic TEXT NOT NULL,            -- one line: what you actually do
+  min_players INTEGER NOT NULL DEFAULT 1,
+  max_players INTEGER NOT NULL DEFAULT 16,
+  default_config TEXT NOT NULL,      -- the game.config.json it was built with
+  archive_path TEXT NOT NULL,        -- code tarball on this machine (no node_modules)
+  created_at INTEGER NOT NULL,
+  uses INTEGER NOT NULL DEFAULT 0,
+  failures INTEGER NOT NULL DEFAULT 0,
+  enabled INTEGER NOT NULL DEFAULT 1
+);
+
 CREATE TABLE IF NOT EXISTS chat_kv (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,
@@ -152,6 +170,9 @@ function migrate(conn: DatabaseSync): void {
   if (!cols.has("last_active_at")) conn.exec("ALTER TABLE games ADD COLUMN last_active_at INTEGER");
   if (!cols.has("design_tokens")) conn.exec("ALTER TABLE games ADD COLUMN design_tokens INTEGER");
   if (!cols.has("build_tokens")) conn.exec("ALTER TABLE games ADD COLUMN build_tokens INTEGER");
+  // fresh = Codex built new code; reuse = a library template with a new config.
+  if (!cols.has("mode")) conn.exec("ALTER TABLE games ADD COLUMN mode TEXT");
+  if (!cols.has("template_id")) conn.exec("ALTER TABLE games ADD COLUMN template_id TEXT");
 }
 
 export function tx<T>(fn: () => T): T {
@@ -191,6 +212,22 @@ export interface GroupRow {
   is_fake: number;
 }
 
+export interface TemplateRow {
+  id: string;
+  source_game_id: string | null;
+  title: string;
+  style: string;
+  mechanic: string;
+  min_players: number;
+  max_players: number;
+  default_config: string;
+  archive_path: string;
+  created_at: number;
+  uses: number;
+  failures: number;
+  enabled: number;
+}
+
 export interface GameRow {
   id: string;
   slug: string;
@@ -206,6 +243,8 @@ export interface GameRow {
   last_active_at: number | null;
   design_tokens: number | null;
   build_tokens: number | null;
+  mode: "fresh" | "reuse" | null;
+  template_id: string | null;
   scheduled_for: number | null;
   rsvp_message_id: string | null;
   room_secret_hash: string | null;

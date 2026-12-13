@@ -5,8 +5,9 @@ import { formatResults, GAME_TITLES, type GameKind, type GameSummary } from "@ga
 import { config, newSecret } from "./config";
 import { db, memberHash, tx, utcDay, type GameRow, type GroupRow } from "./db";
 import { chatHeadcount, sendText, sendTextAndLink } from "./messenger";
-import { gameBuilder } from "./agents/luxor-agent";
-import { designGame } from "./agents/linq-agent";
+import { gameBuilder, type BuiltGame } from "./agents/luxor-agent";
+import { customizeConfig, designGame, planGame } from "./agents/linq-agent";
+import { getTemplate, listTemplates, markTemplateFailed, markTemplateUsed, mergeConfig, readArchive, saveTemplate } from "./library";
 import { estimateBuildMs, formatEta } from "./eta";
 import { formatWhen } from "./when";
 
@@ -135,43 +136,100 @@ function localTime(now: number): string {
  * The whole pipeline for one game row: design (Linq agent) -> build + deploy (Luxor agent) -> share.
  * Runs in the background; every step is recorded on the row so /g/:slug can show progress.
  */
-async function generateAndShare(game: GameRow, opts: { rsvps?: number } = {}): Promise<void> {
+export interface ShareOptions {
+  rsvps?: number;
+  /** Library seeding: always build fresh, post nothing, shut the sandbox down once saved. */
+  seed?: boolean;
+}
+
+async function generateAndShare(game: GameRow, opts: ShareOptions = {}): Promise<void> {
   const chatId = game.group_id;
   // Status changes only while the game is still in flight, so a /stop (status 'canceled') sticks.
   const setStatus = (status: GameRow["status"]) =>
     db().prepare("UPDATE games SET status = ? WHERE id = ? AND status IN ('designing','building')").run(status, game.id);
   const stopped = () => getGame(game.id)?.status === "canceled";
+  const log = (stage: string, detail?: string) => console.log(`[games] ${game.id} ${stage}${detail ? `: ${detail}` : ""}`);
 
   try {
-    // 1. Linq agent decides the game.
+    // 1. Linq agent decides: re-theme a saved game, or build a new one.
     db().prepare("UPDATE games SET status = 'designing', started_at = ?, build_started_at = COALESCE(build_started_at, ?) WHERE id = ?").run(Date.now(), Date.now(), game.id);
-    const spec = await designGame({
+    const builder = await gameBuilder();
+    const canReuse = !opts.seed && typeof builder.deployTemplate === "function";
+    const design = {
       idea: game.theme,
       // Real participants from Linq's chat record; members seen talking as a fallback.
       headcount: (await chatHeadcount(chatId)) ?? Math.max(1, groupSize(chatId)),
       recentTitles: recentTitles(chatId),
       localTime: localTime(Date.now()),
-    });
-    db().prepare("UPDATE games SET title = ?, spec_json = ?, design_tokens = ? WHERE id = ?").run(spec.title, JSON.stringify(spec), spec.tokens ?? null, game.id);
+    };
+    const buildAllowed = opts.seed || freshLimitReason(chatId) === null;
+    const catalog = canReuse
+      ? listTemplates().map((t) => ({ id: t.id, title: t.title, style: t.style, mechanic: t.mechanic, minPlayers: t.min_players, maxPlayers: t.max_players }))
+      : [];
+    if (!buildAllowed && catalog.length === 0) throw new LimitError(freshLimitReason(chatId)!);
+    const plan = await planGame({ ...design, catalog, buildAllowed });
+    db()
+      .prepare("UPDATE games SET title = ?, spec_json = ?, design_tokens = ?, mode = ?, template_id = ? WHERE id = ?")
+      .run(plan.title, JSON.stringify(plan), plan.tokens ?? null, plan.mode === "reuse" ? "reuse" : "fresh", plan.templateId, game.id);
     if (stopped()) return;
 
-    // 2. Luxor agent builds, tests and deploys it.
+    // 2. Luxor agent puts it online.
     setStatus("building");
     const roomSecret = newSecret();
     const roomKey = newSecret(12);
     db().prepare("UPDATE games SET room_secret_hash = ?, room_key = ? WHERE id = ?").run(sha256(roomSecret), roomKey, game.id);
-    const builder = await gameBuilder();
-    const built = await builder.build(
-      spec,
-      {
-        roomId: game.id,
-        roomKey,
-        roomSecret,
-        resultsUrl: gameLink(game.slug),
-        onStarted: (ref, provider) => db().prepare("UPDATE games SET provider = ?, provider_ref = ? WHERE id = ?").run(provider, ref, game.id),
-      },
-      (stage, detail) => console.log(`[games] ${game.id} ${stage}${detail ? `: ${detail}` : ""}`),
-    );
+    const ctx = {
+      roomId: game.id,
+      roomKey,
+      roomSecret,
+      resultsUrl: gameLink(game.slug),
+      onStarted: (ref: string, provider: string) => db().prepare("UPDATE games SET provider = ?, provider_ref = ? WHERE id = ?").run(provider, ref, game.id),
+    };
+
+    let built: BuiltGame | null = null;
+    let { title, tagline } = plan;
+    const template = plan.mode === "reuse" && plan.templateId ? getTemplate(plan.templateId) : undefined;
+    if (template && builder.deployTemplate) {
+      try {
+        const custom = await customizeConfig({ defaultConfig: template.default_config, plan, idea: game.theme });
+        const merged = mergeConfig(JSON.parse(template.default_config), safeJson(custom.configJson)) as { title?: string; tagline?: string };
+        title = merged.title ?? title;
+        tagline = merged.tagline ?? tagline;
+        db().prepare("UPDATE games SET title = ?, design_tokens = COALESCE(design_tokens, 0) + ? WHERE id = ?").run(title, custom.tokens ?? 0, game.id);
+        built = await builder.deployTemplate(readArchive(template), JSON.stringify(merged, null, 2), ctx, log);
+        markTemplateUsed(template.id);
+      } catch (e) {
+        if (stopped()) return;
+        console.warn(`[games] ${game.id} re-theme of ${template.id} failed, ${buildAllowed ? "building fresh" : "giving up"}`, e);
+        markTemplateFailed(template.id);
+        await destroyRoom(game.id);
+        if (!buildAllowed) throw e;
+      }
+    }
+    if (!built) {
+      // Fresh build (or the re-theme failed): a full design, then Codex writes the code.
+      const spec = plan.mode === "build" ? plan : await designGame(design);
+      title = spec.title;
+      tagline = spec.tagline;
+      db()
+        .prepare("UPDATE games SET mode = 'fresh', template_id = NULL, title = ?, spec_json = ? WHERE id = ?")
+        .run(spec.title, JSON.stringify(spec), game.id);
+      built = await builder.build(spec, ctx, log);
+      if (built.archive && built.defaultConfig) {
+        const templateId = saveTemplate({
+          sourceGameId: game.id,
+          title: spec.title,
+          style: spec.style,
+          mechanic: spec.mechanic,
+          minPlayers: 1,
+          maxPlayers: Math.max(spec.playerCount, 8),
+          defaultConfig: built.defaultConfig,
+          archive: built.archive,
+        });
+        log("saved to library", templateId);
+      }
+    }
+
     const went = db()
       .prepare("UPDATE games SET status = 'live', provider = ?, provider_ref = ?, room_url = ?, started_at = ?, ready_at = ?, last_active_at = ?, build_tokens = ? WHERE id = ? AND status = 'building'")
       .run(built.provider, built.ref, built.url, Date.now(), Date.now(), Date.now(), built.buildTokens ?? null, game.id);
@@ -180,17 +238,48 @@ async function generateAndShare(game: GameRow, opts: { rsvps?: number } = {}): P
       await builder.destroy(built.ref).catch(() => {});
       return;
     }
+    if (opts.seed) {
+      // Saved to the library; nobody will play this copy.
+      db().prepare("UPDATE games SET status = 'finished', ended_at = ?, error = 'library seed' WHERE id = ?").run(Date.now(), game.id);
+      await destroyRoom(game.id);
+      return;
+    }
 
     // 3. Back to the chat with the stable link (never the raw preview URL).
     const crowd = (opts.rsvps ?? 0) >= 2 ? ` ${opts.rsvps} of you said you're in.` : "";
-    await sendTextAndLink(chatId, `🎮 ${spec.title} is ready! ${spec.tagline}${crowd}\n/new for a different game · /stop to end it\nTap to join 👇`, gameLink(game.slug), `start:${game.id}`);
+    await sendTextAndLink(chatId, `🎮 ${title} is ready! ${tagline}${crowd}\n/new for a different game · /stop to end it\nTap to join 👇`, gameLink(game.slug), `start:${game.id}`);
   } catch (e) {
     if (stopped()) return; // the build died because /stop closed its sandbox
     console.error(`[games] generation failed for ${game.id}`, e);
     db().prepare("UPDATE games SET status = 'failed', error = ? WHERE id = ?").run(String((e as Error).message).slice(0, 1000), game.id);
     await destroyRoom(game.id);
-    await sendText(chatId, "😵 The game I was building fell apart. Try /play again in a minute?");
+    if (opts.seed) return;
+    await sendText(chatId, e instanceof LimitError ? e.message : "😵 The game I was building fell apart. Try /play again in a minute?");
   }
+}
+
+class LimitError extends Error {}
+
+function safeJson(text: string): never | Parameters<typeof mergeConfig>[1] {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/** Library seeding (admin): build fresh games for these ideas, save them, post nothing. */
+export async function seedLibrary(ideas: string[]): Promise<string[]> {
+  const SEED_CHAT = "library-seed";
+  db().prepare("INSERT OR IGNORE INTO groups (id, created_at, intro_sent, is_fake) VALUES (?, ?, 1, 1)").run(SEED_CHAT, Date.now());
+  const games = ideas.map((idea) => insertGame(SEED_CHAT, idea, "designing", null));
+  // Two at a time: seeding is a one-off, but don't hog the fresh-build capacity.
+  const queue = [...games];
+  const worker = async () => {
+    for (let g = queue.shift(); g; g = queue.shift()) await generateAndShare(g, { seed: true });
+  };
+  void Promise.all([worker(), worker()]);
+  return games.map((g) => g.id);
 }
 
 /**
@@ -205,26 +294,41 @@ export async function stopActiveGame(chatId: string): Promise<boolean> {
   return true;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const countRows = (sql: string, ...args: (string | number)[]) => (db().prepare(sql).get(...args) as { n: number }).n;
+
 /**
- * Spend and capacity guards, checked before any AI work. Returns the reply to send instead
- * of building, or null if this build may go ahead.
+ * Capacity guards for starting any game (re-themes are cheap but still use a sandbox).
+ * Returns the reply to send instead, or null if it may go ahead.
  */
-export function buildLimitReason(chatId: string | null, now = Date.now()): string | null {
-  const day = now - 24 * 60 * 60 * 1000;
-  const count = (sql: string, ...args: (string | number)[]) => (db().prepare(sql).get(...args) as { n: number }).n;
-  const building = count(`SELECT COUNT(*) n FROM games WHERE status IN ('designing','building')`);
-  if (building >= config.limits.maxConcurrentBuilds) {
+export function startLimitReason(chatId: string | null, now = Date.now()): string | null {
+  const inFlight = countRows(`SELECT COUNT(*) n FROM games WHERE status IN ('designing','building')`);
+  if (inFlight >= config.limits.maxConcurrentStarts) {
     return "🧑‍🍳 Lots of games cooking right now! Try again in a few minutes.";
   }
-  const today = count(`SELECT COUNT(*) n FROM games WHERE build_started_at > ?`, day);
-  if (today >= config.limits.dailyBuildCap) {
+  if (chatId) {
+    const mine = countRows(`SELECT COUNT(*) n FROM games WHERE group_id = ? AND build_started_at > ?`, chatId, now - DAY_MS);
+    if (mine >= config.limits.perChatGamesPerDay) {
+      return `🙈 That's ${config.limits.perChatGamesPerDay} games today, the daily max. Back tomorrow!`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Spend guards for fresh Codex builds (the expensive path). When hit, the planner must
+ * re-theme a library game instead. Null means a fresh build is allowed.
+ */
+export function freshLimitReason(chatId: string | null, now = Date.now()): string | null {
+  const fresh = `mode = 'fresh'`;
+  if (countRows(`SELECT COUNT(*) n FROM games WHERE ${fresh} AND status IN ('designing','building')`) >= config.limits.maxConcurrentBuilds) {
+    return "🧑‍🍳 Lots of games cooking right now! Try again in a few minutes.";
+  }
+  if (countRows(`SELECT COUNT(*) n FROM games WHERE ${fresh} AND build_started_at > ?`, now - DAY_MS) >= config.limits.dailyBuildCap) {
     return "🎄 Game Night is at capacity for today. Try again tomorrow!";
   }
-  if (chatId) {
-    const mine = count(`SELECT COUNT(*) n FROM games WHERE group_id = ? AND build_started_at > ?`, chatId, day);
-    if (mine >= config.limits.perChatPerDay) {
-      return `🙈 That's ${config.limits.perChatPerDay} new games today, the daily max. Back tomorrow with fresh ones!`;
-    }
+  if (chatId && countRows(`SELECT COUNT(*) n FROM games WHERE ${fresh} AND group_id = ? AND build_started_at > ?`, chatId, now - DAY_MS) >= config.limits.perChatPerDay) {
+    return `🙈 That's ${config.limits.perChatPerDay} brand-new games today, the daily max. Back tomorrow!`;
   }
   return null;
 }
@@ -240,7 +344,7 @@ export async function startGameNow(chatId: string, idea: string | null): Promise
     }
     return;
   }
-  const limited = buildLimitReason(chatId);
+  const limited = startLimitReason(chatId);
   if (limited) {
     await sendText(chatId, limited);
     return;
@@ -250,7 +354,7 @@ export async function startGameNow(chatId: string, idea: string | null): Promise
   const game = scheduled ? getGame(scheduled.id)! : insertGame(chatId, idea, "designing", null);
   db().prepare("UPDATE games SET build_started_at = ? WHERE id = ?").run(Date.now(), game.id);
   // Reply right away, before any AI work, with an honest time estimate.
-  await sendText(chatId, `🎄 Got it! Inventing a brand-new game${idea ? " for that" : " for you"}. It'll be ready in ${formatEta(buildEta())}; I'll text the link here. (/stop cancels, /help for commands)`);
+  await sendText(chatId, `🎨 Got it! Making your game${idea ? "" : ", my pick"}. It'll be ready in ${formatEta(buildEta())}; I'll text the link here. (/stop cancels, /help for commands)`);
   void generateAndShare(game);
 }
 
@@ -302,7 +406,7 @@ export async function launchScheduled(game: GameRow): Promise<void> {
     db().prepare("UPDATE games SET status = 'canceled' WHERE id = ?").run(game.id);
     return;
   }
-  const limited = buildLimitReason(null);
+  const limited = startLimitReason(null);
   if (limited) {
     db().prepare("UPDATE games SET status = 'canceled', error = 'capacity' WHERE id = ?").run(game.id);
     await sendText(game.group_id, limited);

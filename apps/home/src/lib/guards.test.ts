@@ -6,10 +6,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 process.env.CHAT_BUILDS_PER_DAY = "2";
 process.env.MAX_CONCURRENT_BUILDS = "3";
 process.env.DAILY_BUILD_CAP = "5";
+process.env.CHAT_GAMES_PER_DAY = "4";
+process.env.MAX_CONCURRENT_STARTS = "6";
 process.env.GAME_IDLE_MS = String(10 * 60_000);
 
 const { useMemoryDb, db } = await import("./db");
-const { buildLimitReason, reapIdleGames } = await import("./games");
+const { freshLimitReason, startLimitReason, reapIdleGames } = await import("./games");
 
 const NOW = 1_800_000_000_000;
 let n = 0;
@@ -28,28 +30,42 @@ beforeEach(() => {
   for (const id of ["chatA", "chatB"]) db().prepare("INSERT INTO groups (id, created_at) VALUES (?, ?)").run(id, NOW);
 });
 
-describe("build limits", () => {
-  it("allows a build when under every limit", () => {
-    expect(buildLimitReason("chatA", NOW)).toBeNull();
+describe("fresh-build limits (the expensive path)", () => {
+  it("allows a fresh build when under every limit", () => {
+    expect(freshLimitReason("chatA", NOW)).toBeNull();
   });
 
-  it("caps builds per chat per rolling day, without affecting other chats", () => {
-    game({ build_started_at: NOW - 60_000, status: "finished" });
-    game({ build_started_at: NOW - 120_000, status: "finished" });
-    expect(buildLimitReason("chatA", NOW)).toMatch(/daily max/);
-    expect(buildLimitReason("chatB", NOW)).toBeNull();
-    // Older than 24h no longer counts.
-    expect(buildLimitReason("chatA", NOW + 25 * 3600_000)).toBeNull();
+  it("caps fresh builds per chat per rolling day; re-themes don't count", () => {
+    game({ mode: "fresh", build_started_at: NOW - 60_000, status: "finished" });
+    game({ mode: "reuse", build_started_at: NOW - 60_000, status: "finished" });
+    expect(freshLimitReason("chatA", NOW)).toBeNull();
+    game({ mode: "fresh", build_started_at: NOW - 120_000, status: "finished" });
+    expect(freshLimitReason("chatA", NOW)).toMatch(/brand-new/);
+    expect(freshLimitReason("chatB", NOW)).toBeNull();
+    expect(freshLimitReason("chatA", NOW + 25 * 3600_000)).toBeNull();
   });
 
-  it("caps concurrent builds across everyone", () => {
-    for (let i = 0; i < 3; i++) game({ group_id: `chat${i}`, status: "building", build_started_at: NOW - 1000 });
-    expect(buildLimitReason("chatB", NOW)).toMatch(/cooking right now/);
+  it("caps concurrent fresh builds across everyone", () => {
+    for (let i = 0; i < 3; i++) game({ group_id: `chat${i}`, mode: "fresh", status: "building", build_started_at: NOW - 1000 });
+    expect(freshLimitReason("chatB", NOW)).toMatch(/cooking right now/);
   });
 
-  it("caps total builds per day across everyone", () => {
-    for (let i = 0; i < 5; i++) game({ group_id: `other${i}`, status: "finished", build_started_at: NOW - 1000 });
-    expect(buildLimitReason("chatB", NOW)).toMatch(/capacity/);
+  it("caps total fresh builds per day across everyone", () => {
+    for (let i = 0; i < 5; i++) game({ group_id: `other${i}`, mode: "fresh", status: "finished", build_started_at: NOW - 1000 });
+    expect(freshLimitReason("chatB", NOW)).toMatch(/capacity/);
+  });
+});
+
+describe("start limits (any game)", () => {
+  it("caps games per chat per day, counting re-themes too", () => {
+    for (let i = 0; i < 4; i++) game({ mode: "reuse", status: "finished", build_started_at: NOW - 1000 });
+    expect(startLimitReason("chatA", NOW)).toMatch(/daily max/);
+    expect(startLimitReason("chatB", NOW)).toBeNull();
+  });
+
+  it("caps games being set up at once", () => {
+    for (let i = 0; i < 6; i++) game({ group_id: `c${i}`, mode: "reuse", status: "building", build_started_at: NOW - 1000 });
+    expect(startLimitReason("chatB", NOW)).toMatch(/cooking right now/);
   });
 });
 

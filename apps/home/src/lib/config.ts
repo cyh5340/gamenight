@@ -40,11 +40,15 @@ export const config = {
   gameCpu: Number(env.GAME_CPU || 1),
   gameMemoryMb: Number(env.GAME_MEMORY_MB || 2048),
   limits: {
-    /** New games one chat may start per rolling 24h. */
+    /** Any games (re-themed or fresh) one chat may start per rolling 24h. */
+    perChatGamesPerDay: Number(env.CHAT_GAMES_PER_DAY || 20),
+    /** Games being set up at once across everyone (each holds a sandbox). */
+    maxConcurrentStarts: Number(env.MAX_CONCURRENT_STARTS || 30),
+    /** Fresh Codex builds one chat may start per rolling 24h. */
     perChatPerDay: Number(env.CHAT_BUILDS_PER_DAY || 5),
-    /** Builds running at once across everyone (OpenAI + Luxor concurrency). */
+    /** Fresh Codex builds running at once across everyone. */
     maxConcurrentBuilds: Number(env.MAX_CONCURRENT_BUILDS || 8),
-    /** New builds per rolling 24h across everyone: the hard spend ceiling. */
+    /** Fresh Codex builds per rolling 24h across everyone: the hard AI-spend ceiling. */
     dailyBuildCap: Number(env.DAILY_BUILD_CAP || 150),
   },
   adminToken: env.ADMIN_TOKEN ?? "",

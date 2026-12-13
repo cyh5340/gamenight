@@ -13,6 +13,11 @@ if (!token) {
   store.set("gn:token", token);
 }
 
+// Title, colors, emoji and wording come from the server's game.config.json.
+const config = await (await fetch("/config.json")).json();
+document.title = `${config.title} · Game Night`; // every game keeps the Game Night brand in its tab
+for (const [name, value] of Object.entries(config.palette ?? {})) document.documentElement.style.setProperty(`--${name}`, value);
+
 const socket = io({ auth: { k }, transports: ["polling", "websocket"] });
 const app = document.getElementById("app");
 let state = null;
@@ -24,7 +29,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 function renderJoin() {
-  app.innerHTML = `<h1>🎄 Game Night</h1><form id="f"><input id="n" maxlength="20" placeholder="Your name" /><p><button>Join</button></p></form>`;
+  app.innerHTML = `<h1>${config.cast?.player ?? ""} ${config.title}</h1><p>${config.tagline}</p><form id="f"><input id="n" maxlength="20" placeholder="Your name" /><p><button>${config.copy?.join ?? "Join"}</button></p></form>`;
   document.getElementById("f").onsubmit = (e) => {
     e.preventDefault();
     socket.emit("hello", { token, name: document.getElementById("n").value }, () => {});

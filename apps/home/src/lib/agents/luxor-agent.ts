@@ -1,6 +1,9 @@
-// Luxor agent: takes the Linq agent's game spec, builds the game inside a Luxor sandbox with
-// OpenAI's Codex CLI (`codex exec`, preinstalled on Luxor's base image), checks it, starts it,
-// exposes its port, and returns the public URL.
+// Luxor agent: takes the Linq agent's plan and puts a game online in a Luxor sandbox, then
+// returns the public URL. Two ways:
+//  - build: OpenAI's Codex CLI (`codex exec`, preinstalled on Luxor's base image) writes a new
+//    game; it's checked, started, exposed, and its code is saved to the library.
+//  - deployTemplate: a saved game is restored with a new game.config.json (re-themed for this
+//    person), re-checked, started and exposed. No AI runs in the VM.
 //
 // Two builders behind one interface:
 //  - LuxorGameBuilder (GAME_BUILDER=luxor): the real thing.
@@ -29,12 +32,17 @@ export interface BuiltGame {
   provider: "luxor" | "local";
   /** OpenAI tokens Codex reported across the build (and repair) runs. */
   buildTokens?: number;
+  /** Fresh builds only: the verified code (tar.gz, no node_modules) and its config, for the library. */
+  archive?: Uint8Array;
+  defaultConfig?: string;
 }
 
 export type Progress = (stage: "building" | "testing" | "deploying", detail?: string) => void;
 
 export interface GameBuilder {
   build(spec: GameSpec, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame>;
+  /** Re-theme a saved game with a new config (no AI build). Only the Luxor builder supports it. */
+  deployTemplate?(archive: Uint8Array, configJson: string, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame>;
   destroy(ref: string): Promise<void>;
 }
 
@@ -79,17 +87,19 @@ function sh(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
+type Session = Awaited<ReturnType<InstanceType<typeof import("@luxorai/sandbox").LuxorSandbox>["createAndWait"]>>;
+type Run = (script: string, opts?: { timeoutMs?: number; env?: Record<string, string> }) => Promise<{ ok: boolean; out: string }>;
+
 class LuxorGameBuilder implements GameBuilder {
-  async build(spec: GameSpec, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame> {
+  /** A small game sandbox from the builder snapshot. Only fresh builds get the OpenAI key policy. */
+  private async open(ctx: BuildContext, withCodex: boolean): Promise<{ session: Session; run: Run }> {
     const { LuxorSandbox, stdoutText, stderrText } = await import("@luxorai/sandbox");
     const snapshotId = process.env.ROOM_SNAPSHOT_ID;
     if (!snapshotId) throw new Error("ROOM_SNAPSHOT_ID is not set (run scripts/build-builder-snapshot.ts)");
-
-    const sandbox = new LuxorSandbox(); // LUXOR_API_KEY from env
-    // Max duration is the cost backstop: the sandbox pauses itself even if we never clean up.
-    const session = await sandbox.createAndWait({
+    const session = await new LuxorSandbox().createAndWait({
       name: `gamenight-${ctx.roomId}`,
       snapshotId,
+      // Max duration is the cost backstop: the sandbox pauses itself even if we never clean up.
       maxDurationMs: config.roomMaxDurationMs,
       // Small on purpose: Codex mostly waits on the API, and the game is one light Node process.
       cpuCores: config.gameCpu,
@@ -98,16 +108,57 @@ class LuxorGameBuilder implements GameBuilder {
       metadata: { roomId: ctx.roomId },
       // Transparent injection: the VM only ever sees the placeholder secrets://OPENAI_API_KEY;
       // Luxor swaps in the real key on matching requests to api.openai.com, outside the VM.
-      secretPolicies: [process.env.LUXOR_SECRET_POLICY || "openai"],
+      // Re-themed templates run no AI in the VM, so they don't get the policy at all.
+      ...(withCodex ? { secretPolicies: [process.env.LUXOR_SECRET_POLICY || "openai"] } : {}),
     });
     ctx.onStarted?.(session.id, "luxor");
+    const run: Run = async (script, opts = {}) => {
+      const res = await session.exec("bash", { args: ["-lc", script], timeoutMs: opts.timeoutMs ?? 120_000, env: opts.env, maxOutputBytes: 200_000 });
+      return { ok: res.exitCode === 0, out: `${stdoutText(res)}\n${stderrText(res)}`.trim() };
+    };
+    return { session, run };
+  }
 
+  /**
+   * Two gates: the game's own selftest (plays a full game), then the platform's acceptance
+   * check, written fresh here so the build agent can't weaken it.
+   */
+  private async verify(session: Session, run: Run) {
+    const selftest = await run(`cd ${GAME_DIR} && RESULTS_FILE=${GAME_DIR}/selftest-results.json timeout 180 npm run selftest`, { timeoutMs: 200_000 });
+    if (!selftest.ok) return { ok: false, what: "`npm run selftest`", out: selftest.out };
+    await session.writeFile(`${KIT_DIR}/acceptance.mjs`, ACCEPTANCE_SCRIPT);
+    const acceptance = await run(`cd ${KIT_DIR} && node acceptance.mjs ${GAME_DIR}`, { timeoutMs: 60_000 });
+    if (!acceptance.ok) return { ok: false, what: "the platform's acceptance check (see 'Presence protocol' and 'Customization' in AGENTS.md)", out: acceptance.out };
+    return { ok: true, what: "", out: acceptance.out };
+  }
+
+  /** Start the game with its room secrets (never given to the build agent) and expose its port. */
+  private async startAndExpose(session: Session, run: Run, ctx: BuildContext): Promise<string> {
+    const env = {
+      PORT: String(GAME_PORT),
+      ROOM_ID: ctx.roomId,
+      ROOM_KEY: ctx.roomKey,
+      ROOM_SECRET: ctx.roomSecret,
+      HOME_URL: config.internalUrl,
+      RESULTS_URL: ctx.resultsUrl,
+      NODE_ENV: "production",
+    };
+    const exports = Object.entries(env).map(([k, v]) => `${k}=${sh(v)}`).join(" ");
+    const start = await run(
+      `cd ${GAME_DIR} && (env ${exports} setsid nohup npm start > ${GAME_DIR}/server.log 2>&1 &) && for i in $(seq 1 40); do curl -sf localhost:${GAME_PORT}/healthz && exit 0; sleep 0.5; done; tail -50 ${GAME_DIR}/server.log; exit 1`,
+      { timeoutMs: 60_000 },
+    );
+    if (!start.ok) throw new Error(`game failed to start: ${start.out.slice(-800)}`);
+    const exposed = await session.exposePort(GAME_PORT, { ttlMs: config.roomMaxDurationMs });
+    // Hostnames include a region; always use what the API returns.
+    const url = exposed.previewUrl.replace(/\/$/, "");
+    await waitForPublicHealth(`${url}/healthz`);
+    return url;
+  }
+
+  async build(spec: GameSpec, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame> {
+    const { session, run } = await this.open(ctx, true);
     try {
-      const run = async (script: string, opts: { timeoutMs?: number; env?: Record<string, string> } = {}) => {
-        const res = await session.exec("bash", { args: ["-lc", script], timeoutMs: opts.timeoutMs ?? 120_000, env: opts.env, maxOutputBytes: 200_000 });
-        return { ok: res.exitCode === 0, out: `${stdoutText(res)}\n${stderrText(res)}`.trim() };
-      };
-
       // Fresh working copy of the starter (deps already installed in the snapshot).
       await session.writeFile(`${KIT_DIR}/CONTRACT.md`, BUILD_CONTRACT);
       // Codex reads AGENTS.md from the working directory automatically.
@@ -141,48 +192,49 @@ class LuxorGameBuilder implements GameBuilder {
       if (!built.ok) throw new Error(`build agent failed: ${built.out.slice(-800)}`);
 
       onProgress("testing");
-      // Two gates: the agent's own selftest (plays a full game), then the platform's acceptance
-      // check, written fresh here so the agent can't weaken it (3 players must all see each other,
-      // wrong room key refused). One repair pass if either fails; otherwise no link is posted.
-      const verify = async () => {
-        const selftest = await run(`cd ${GAME_DIR} && RESULTS_FILE=${GAME_DIR}/selftest-results.json timeout 180 npm run selftest`, { timeoutMs: 200_000 });
-        if (!selftest.ok) return { ok: false, what: "`npm run selftest`", out: selftest.out };
-        await session.writeFile(`${KIT_DIR}/acceptance.mjs`, ACCEPTANCE_SCRIPT);
-        const acceptance = await run(`cd ${KIT_DIR} && node acceptance.mjs ${GAME_DIR}`, { timeoutMs: 60_000 });
-        if (!acceptance.ok) return { ok: false, what: "the platform's multiplayer presence check (see 'Presence protocol' in AGENTS.md)", out: acceptance.out };
-        return { ok: true, what: "", out: acceptance.out };
-      };
-      let check = await verify();
+      let check = await this.verify(session, run);
       if (!check.ok) {
         onProgress("testing", `repairing: ${check.what} failed`);
         await codex(`The game in this directory was built for BUILD_PROMPT.md under AGENTS.md, but ${check.what} failed when the platform ran it. Fix the game so it passes, then run \`npm run selftest\` again. Output tail:\n${check.out.slice(-3000)}`);
-        check = await verify();
+        check = await this.verify(session, run);
         if (!check.ok) throw new Error(`${check.what} failed: ${check.out.slice(-800)}`);
       }
 
-      onProgress("deploying");
-      // Game process gets the room secrets; the build agent never did.
-      const env = {
-        PORT: String(GAME_PORT),
-        ROOM_ID: ctx.roomId,
-        ROOM_KEY: ctx.roomKey,
-        ROOM_SECRET: ctx.roomSecret,
-        HOME_URL: config.internalUrl,
-        RESULTS_URL: ctx.resultsUrl,
-        NODE_ENV: "production",
-      };
-      const exports = Object.entries(env).map(([k, v]) => `${k}=${sh(v)}`).join(" ");
-      const start = await run(
-        `cd ${GAME_DIR} && (env ${exports} setsid nohup npm start > ${GAME_DIR}/server.log 2>&1 &) && for i in $(seq 1 40); do curl -sf localhost:${GAME_PORT}/healthz && exit 0; sleep 0.5; done; tail -50 ${GAME_DIR}/server.log; exit 1`,
-        { timeoutMs: 60_000 },
+      // Save the verified code (without dependencies or run-time files) for the library.
+      const packed = await run(
+        `cd ${GAME_DIR} && tar --exclude=node_modules --exclude='*.log' --exclude=state.json --exclude=selftest-results.json --exclude=AGENTS.md --exclude=CONTRACT.md -czf /home/tenki/template.tgz .`,
       );
-      if (!start.ok) throw new Error(`game failed to start: ${start.out.slice(-800)}`);
+      const archive = packed.ok ? await session.readFile("/home/tenki/template.tgz") : undefined;
+      const defaultConfig = packed.ok ? new TextDecoder().decode(await session.readFile(`${GAME_DIR}/game.config.json`)) : undefined;
 
-      const exposed = await session.exposePort(GAME_PORT, { ttlMs: config.roomMaxDurationMs });
-      // Hostnames include a region; always use what the API returns.
-      const url = exposed.previewUrl.replace(/\/$/, "");
-      await waitForPublicHealth(`${url}/healthz`);
-      return { ref: session.id, url, provider: "luxor", buildTokens };
+      onProgress("deploying");
+      const url = await this.startAndExpose(session, run, ctx);
+      return { ref: session.id, url, provider: "luxor", buildTokens, archive, defaultConfig };
+    } catch (e) {
+      await session.close().catch(() => {});
+      throw e;
+    }
+  }
+
+  /** Re-theme a saved game: restore its code, drop in a new config, re-check, start. No AI runs. */
+  async deployTemplate(archive: Uint8Array, configJson: string, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame> {
+    const { session, run } = await this.open(ctx, false);
+    try {
+      onProgress("building", "re-theming a saved game");
+      await session.writeFile("/home/tenki/template.tgz", archive);
+      const prep = await run(
+        `rm -rf ${GAME_DIR} && mkdir -p ${GAME_DIR} && tar -xzf /home/tenki/template.tgz -C ${GAME_DIR} && cp -r ${KIT_DIR}/node_modules ${GAME_DIR}/`,
+      );
+      if (!prep.ok) throw new Error(`template restore failed: ${prep.out.slice(-500)}`);
+      await session.writeFile(`${GAME_DIR}/game.config.json`, configJson);
+
+      onProgress("testing");
+      const check = await this.verify(session, run);
+      if (!check.ok) throw new Error(`re-themed game failed ${check.what}: ${check.out.slice(-800)}`);
+
+      onProgress("deploying");
+      const url = await this.startAndExpose(session, run, ctx);
+      return { ref: session.id, url, provider: "luxor" };
     } catch (e) {
       await session.close().catch(() => {});
       throw e;

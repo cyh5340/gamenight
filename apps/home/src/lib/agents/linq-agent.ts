@@ -30,6 +30,7 @@ export const GameSpecSchema = z.object({
       "Complete game design for the coding agent: premise, player count, phases and screens, exactly what players tap/drag/draw, what is drawn on the canvas, scoring, timers, end-of-game awards, and tone. Concrete enough to build without asking questions.",
     ),
   estMinutes: z.number().int().describe("Expected play time in minutes, 5-20"),
+  mechanic: z.string().describe("One line: what players physically do and how they win (used to find this game again later)"),
 });
 export type GameSpec = z.infer<typeof GameSpecSchema>;
 
@@ -109,10 +110,114 @@ function devSpec(input: DesignInput): GameSpec {
   return {
     style: "party",
     playerCount: Math.max(1, input.headcount),
+    mechanic: "Write anonymous lines, then guess who wrote each one",
     title: "Who Said It?",
     tagline: "Write anonymous hot takes, then guess who wrote what.",
     theme: input.idea || "Holiday hot take",
     buildPrompt: "(dev mode: no OPENAI_API_KEY, so the local builder serves the built-in Who Said It? game)",
     estMinutes: 10,
   };
+}
+
+// ---- library: reuse a saved game, re-themed for this person ----------------------------
+
+export interface CatalogEntry {
+  id: string;
+  title: string;
+  style: string;
+  mechanic: string;
+  minPlayers: number;
+  maxPlayers: number;
+}
+
+export const PlanSchema = GameSpecSchema.extend({
+  mode: z.enum(["reuse", "build"]).describe("reuse = re-theme a saved game from the library; build = write a new game"),
+  templateId: z.string().nullable().describe("For reuse: the library id. Otherwise null."),
+});
+export type Plan = z.infer<typeof PlanSchema> & { tokens?: number };
+
+const PLAN_RULES = `You also have a LIBRARY of saved games that already work. Re-theming one is instant and nearly free; building a new one takes minutes and costs much more. Most requests are a new theme on a familiar mechanic, so:
+- mode "reuse" when a library game's MECHANIC fits the request and the player count fits its range. The theme can be completely different: it will get its own title, colors, characters, wording and tuning, so it feels like the person made it. Put the new title/tagline/theme you'd give it in those fields; buildPrompt can be "".
+- mode "build" only when the request needs a mechanic the library doesn't have, or explicitly asks for something brand new/never seen. Then fill every field as a full design.
+- If building isn't allowed right now, you must pick the closest library game.`;
+
+export async function planGame(input: DesignInput & { catalog: CatalogEntry[]; buildAllowed: boolean }): Promise<Plan> {
+  const apiKey = process.env.LLM_API_KEY || process.env.OPENAI_API_KEY;
+  if (!apiKey || input.catalog.length === 0) {
+    if (!input.buildAllowed) throw new Error("No library games and building isn't allowed");
+    const spec = await designGame(input);
+    return { ...spec, mode: "build", templateId: null };
+  }
+  client ??= new OpenAI({ apiKey, baseURL: process.env.LLM_BASE_URL || undefined, timeout: 120_000, maxRetries: 1 });
+  const catalog = input.catalog
+    .map((t) => `- ${t.id} | ${t.style} | ${t.minPlayers}-${t.maxPlayers} players | ${t.mechanic} (built as "${t.title}")`)
+    .join("\n");
+  const request = [
+    `Request: ${input.idea ? `"${input.idea}"` : "(no idea given: surprise them)"}`,
+    `People in this chat (not counting the bot): ${input.headcount}${input.headcount === 1 ? " (a 1:1 chat, so a SOLO game unless the request names a player count)" : ""}`,
+    `Recent games here: ${input.recentTitles.length ? input.recentTitles.join("; ") : "none yet"}`,
+    `Local time: ${input.localTime}`,
+    `Building a new game is ${input.buildAllowed ? "allowed" : "NOT allowed right now (limits reached)"}.`,
+    `Library:\n${catalog}`,
+  ].join("\n");
+  const response = await client.responses.parse({
+    model: MODEL,
+    instructions: `${SYSTEM}\n\n${PLAN_RULES}`,
+    input: request,
+    text: { format: zodTextFormat(PlanSchema, "game_plan") },
+  });
+  const plan = response.output_parsed;
+  if (!plan) throw new Error(`No plan returned (status=${response.status})`);
+  const known = plan.templateId && input.catalog.some((t) => t.id === plan.templateId);
+  const mode = plan.mode === "reuse" && known ? "reuse" : input.buildAllowed ? "build" : "reuse";
+  if (mode === "reuse" && !known) throw new Error("Planner picked no valid library game while building wasn't allowed");
+  return {
+    ...plan,
+    mode,
+    templateId: mode === "reuse" ? plan.templateId : null,
+    tokens: response.usage?.total_tokens,
+    playerCount: Math.min(16, Math.max(1, plan.playerCount)),
+    title: plan.title.slice(0, 40),
+    tagline: plan.tagline.slice(0, 120),
+  };
+}
+
+const ConfigSchema = z.object({
+  configJson: z.string().describe("The complete new game.config.json as a JSON string"),
+});
+
+/** Write a re-themed config for a saved game: same keys and types, everything else theirs. */
+export async function customizeConfig(input: {
+  defaultConfig: string;
+  plan: Pick<Plan, "title" | "tagline" | "theme" | "playerCount">;
+  idea: string | null;
+}): Promise<{ configJson: string; tokens?: number }> {
+  client ??= new OpenAI({
+    apiKey: process.env.LLM_API_KEY || process.env.OPENAI_API_KEY,
+    baseURL: process.env.LLM_BASE_URL || undefined,
+    timeout: 120_000,
+    maxRetries: 1,
+  });
+  const response = await client.responses.parse({
+    model: MODEL,
+    instructions: `You re-theme a saved party game for someone, so it feels like they made it. You get the game's current game.config.json ("_describe" explains each key). Return a complete new config with EXACTLY the same keys and value types:
+- title and tagline: the ones given.
+- palette: new colors that fit the theme (keep text readable on the background, in light and dark).
+- cast: new emoji for every character/object that fit the theme (one emoji per value, same keys).
+- copy: rewrite every piece of on-screen text in the theme's voice: playful, short, same meaning and roughly the same length (buttons stay 1-3 words). Keep any {placeholders} exactly.
+- tuning: adjust numbers only if the request implies it (e.g. "harder", "quick", "chill") or for the player count; stay within sensible ranges.
+- Keep "_describe" as is. Friendly and inclusive; no names of real people unless the request includes them.`,
+    input: [
+      `Request: ${input.idea ? `"${input.idea}"` : "(none: surprise them)"}`,
+      `Title: ${input.plan.title}`,
+      `Tagline: ${input.plan.tagline}`,
+      `Theme: ${input.plan.theme ?? "(pick one that fits the title)"}`,
+      `Players: ${input.plan.playerCount}`,
+      `Current config:\n${input.defaultConfig}`,
+    ].join("\n"),
+    text: { format: zodTextFormat(ConfigSchema, "game_config") },
+  });
+  const out = response.output_parsed;
+  if (!out) throw new Error(`No config returned (status=${response.status})`);
+  return { configJson: out.configJson, tokens: response.usage?.total_tokens };
 }

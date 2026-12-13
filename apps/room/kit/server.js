@@ -2,7 +2,7 @@
 // Contract: see CONTRACT.md. Keep /healthz, the join key check, player tokens and postResults.
 
 import { createHash } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,6 +28,10 @@ export const io = new Server(http, {
 
 // The platform polls this to shut down games nobody is playing. Keep it exactly.
 app.get("/healthz", (_req, res) => res.json({ ok: true, connected: io.engine.clientsCount }));
+// Everything a player would notice (title, colors, emoji cast, on-screen text, tuning)
+// lives in game.config.json, so a saved game can be re-themed without touching code.
+export const CONFIG = JSON.parse(readFileSync(join(here, "game.config.json"), "utf8"));
+app.get("/config.json", (_req, res) => res.json(CONFIG));
 app.use(express.static(join(here, "public"), { index: "index.html" }));
 
 // Join key from the /g/:slug redirect (?k=...). Clients pass it as socket auth.

@@ -1,5 +1,14 @@
 # Changelog
 
+## Game library: reuse templates, personalized per request (2026-12-13)
+
+- Every fresh build that passes the checks is saved to a **library**: its code (tar.gz, no node_modules) plus its `game.config.json`.
+- `game.config.json` holds everything a player notices: title, tagline, palette, emoji cast, all on-screen copy, and tuning (rounds, speeds, spawn rates…). The contract requires games to read it instead of hard-coding, and the platform check enforces it (the config is served, and the title isn't hard-coded in client files). Tab titles stay `<title> · Game Night`.
+- `/play <idea>`: the Linq agent sees the library and either **re-themes** a saved game whose mechanic fits (new title, colors, characters, wording and tuning written for that person; no Codex build) or **builds** a new one, which then joins the library. Proposed configs are merged onto the template's own shape (`mergeConfig`), so a bad proposal can't break a game. A re-theme that fails its checks falls back to a fresh build; templates are retired after 3 failures.
+- Re-themed sandboxes get no OpenAI key policy (no AI runs in them).
+- Limits split: any game (20 per chat/day, 30 setting up at once) vs fresh Codex builds (5 per chat/day, 8 at once, 150/day). When the fresh limits are hit, the planner must re-theme.
+- Admin: `GET/POST /api/admin/library` (Bearer `ADMIN_TOKEN`) and `pnpm seed:library` to build a starter set of 8 visual mechanics.
+
 ## Cost guards for a public launch (2026-12-13)
 
 - **Idle shutdown:** the starter's `/healthz` reports `connected` sockets (enforced by the platform check). The home server polls every live game each minute and shuts down games with nobody connected for 10 min (`GAME_IDLE_MS`). Abandoned games used to bill until the 4h limit.
