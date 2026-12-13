@@ -1,0 +1,71 @@
+{
+  "_describe": {
+    "title": "Game name shown on every screen",
+    "tagline": "One line under the title",
+    "palette": "Colors: background, surface (cards/HUD), text, muted, accent (buttons), highlight (score), danger (warnings), plus game colors",
+    "cast": "Emoji for everything on screen",
+    "copy": "Every piece of on-screen text; keep {placeholders}",
+    "tuning": "Numbers that change how it feels (clamped to safe ranges)"
+  },
+  "title": "Tower Topple",
+  "tagline": "Stack it high. Every wobble costs you.",
+  "palette": {
+    "background": "#16222e",
+    "surface": "#22313f",
+    "text": "#f4f6f8",
+    "muted": "#9aa8b5",
+    "accent": "#2ec4b6",
+    "highlight": "#ffc145",
+    "danger": "#ff3b30",
+    "blockA": "#ff9f1c",
+    "blockB": "#2ec4b6"
+  },
+  "cast": {
+    "player": "🏗️",
+    "top": "🎂",
+    "perfect": "✨"
+  },
+  "copy": {
+    "join": "Join",
+    "namePlaceholder": "Your name",
+    "start": "Start",
+    "startSolo": "Play",
+    "inviteHint": "Friends can join from the same link.",
+    "waiting": "Waiting for the host to start…",
+    "roundIntro": "Round {n} of {total}",
+    "go": "Go!",
+    "lateJoin": "You'll jump in next round!",
+    "roundResults": "Round {n} results",
+    "totals": "Total",
+    "nextRound": "Round {next} starts soon…",
+    "skip": "Skip ahead",
+    "gameOver": "Game over!",
+    "winnerLine": "{name} wins!",
+    "playAgain": "Play again",
+    "waitingAgain": "The host can start another game.",
+    "seeResults": "See results",
+    "finished": "Done!",
+    "roundShort": "R{n}/{total}",
+    "remove": "Remove",
+    "full": "This game is full.",
+    "badLink": "This link has expired. Ask for a new one in the chat.",
+    "offline": "Can't reach the game. Retrying…",
+    "howTo": "Tap to drop the block. Line it up perfectly for a bonus!",
+    "perfectHit": "Perfect! +{n}",
+    "missed": "Timber!",
+    "awards": {
+      "winner": "Winner",
+      "bestRound": "Best round",
+      "mostImproved": "Most improved"
+    }
+  },
+  "tuning": {
+    "rounds": 3,
+    "roundSeconds": 35,
+    "slideSpeed": 180,
+    "speedUpPerBlock": 1.05,
+    "blockPoints": 10,
+    "perfectBonus": 15,
+    "startWidth": 0.6
+  }
+}

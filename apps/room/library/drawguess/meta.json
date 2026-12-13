@@ -1,0 +1,9 @@
+{
+  "id": "drawguess",
+  "engine": null,
+  "title": "Doodle Dash",
+  "style": "party",
+  "mechanic": "Draw-and-guess (Pictionary): players take turns drawing a secret word live on a canvas; everyone else watches the drawing appear and taps one of 4 answers; faster correct guesses score more, the drawer scores per correct guess. Needs 2+ players.",
+  "minPlayers": 2,
+  "maxPlayers": 12
+}

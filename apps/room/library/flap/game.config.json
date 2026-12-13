@@ -1,0 +1,72 @@
+{
+  "_describe": {
+    "title": "Game name shown on every screen",
+    "tagline": "One line under the title",
+    "palette": "Colors: background, surface (cards/HUD), text, muted, accent (buttons), highlight (score), danger (warnings), plus game colors",
+    "cast": "Emoji for everything on screen",
+    "copy": "Every piece of on-screen text; keep {placeholders}",
+    "tuning": "Numbers that change how it feels (clamped to safe ranges)"
+  },
+  "title": "Pigeon Flap",
+  "tagline": "Tap to flap. Try not to faceplant.",
+  "palette": {
+    "background": "#87ceeb",
+    "surface": "#2b4c66",
+    "text": "#0f2233",
+    "muted": "#2b4c66",
+    "accent": "#ff6b35",
+    "highlight": "#ffc145",
+    "danger": "#ff3b30",
+    "wall": "#3a7d44"
+  },
+  "cast": {
+    "player": "🐦",
+    "coin": "🍞",
+    "ground": "🌳"
+  },
+  "copy": {
+    "join": "Join",
+    "namePlaceholder": "Your name",
+    "start": "Start",
+    "startSolo": "Play",
+    "inviteHint": "Friends can join from the same link.",
+    "waiting": "Waiting for the host to start…",
+    "roundIntro": "Round {n} of {total}",
+    "go": "Go!",
+    "lateJoin": "You'll jump in next round!",
+    "roundResults": "Round {n} results",
+    "totals": "Total",
+    "nextRound": "Round {next} starts soon…",
+    "skip": "Skip ahead",
+    "gameOver": "Game over!",
+    "winnerLine": "{name} wins!",
+    "playAgain": "Play again",
+    "waitingAgain": "The host can start another game.",
+    "seeResults": "See results",
+    "finished": "Done!",
+    "roundShort": "R{n}/{total}",
+    "remove": "Remove",
+    "full": "This game is full.",
+    "badLink": "This link has expired. Ask for a new one in the chat.",
+    "offline": "Can't reach the game. Retrying…",
+    "howTo": "Tap to flap. Fly through the gaps!",
+    "crashed": "Splat!",
+    "pass": "+{n}",
+    "awards": {
+      "winner": "Winner",
+      "bestRound": "Best round",
+      "mostImproved": "Most improved"
+    }
+  },
+  "tuning": {
+    "rounds": 3,
+    "roundSeconds": 30,
+    "gravity": 1400,
+    "flapPower": 430,
+    "scrollSpeed": 170,
+    "gapSize": 190,
+    "wallEvery": 1.6,
+    "passPoints": 10,
+    "coinPoints": 15
+  }
+}

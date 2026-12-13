@@ -1,0 +1,10 @@
+{
+  "id": "dodge",
+  "engine": "arcade",
+  "title": "Meteor Shower",
+  "style": "arcade",
+  "mechanic": "Steer your character by dragging anywhere; dodge falling obstacles, collect pickups; survive to keep scoring (points per second); 3 lives, out of lives = done for the round. Survival / bullet-dodge.",
+  "minPlayers": 1,
+  "maxPlayers": 16,
+  "maxScorePerSecond": 60
+}

@@ -1,0 +1,73 @@
+{
+  "_describe": {
+    "title": "Game name shown on every screen",
+    "tagline": "One line under the title",
+    "palette": "Colors: background, surface (cards/HUD), text, muted, accent (buttons), highlight (score), danger (warnings), plus game colors",
+    "cast": "Emoji for everything on screen",
+    "copy": "Every piece of on-screen text; keep {placeholders}",
+    "tuning": "Numbers that change how it feels (clamped to safe ranges)"
+  },
+  "title": "Trash Talk",
+  "tagline": "Flick it in. Talk trash. Repeat.",
+  "palette": {
+    "background": "#1b2a1f",
+    "surface": "#26392b",
+    "text": "#f4f6f8",
+    "muted": "#9aa8b5",
+    "accent": "#f2a541",
+    "highlight": "#ffc145",
+    "danger": "#ff3b30",
+    "goal": "#f4f6f8"
+  },
+  "cast": {
+    "player": "🗑️",
+    "ball": "📄",
+    "goal": "🗑️",
+    "swish": "🔥"
+  },
+  "copy": {
+    "join": "Join",
+    "namePlaceholder": "Your name",
+    "start": "Start",
+    "startSolo": "Play",
+    "inviteHint": "Friends can join from the same link.",
+    "waiting": "Waiting for the host to start…",
+    "roundIntro": "Round {n} of {total}",
+    "go": "Go!",
+    "lateJoin": "You'll jump in next round!",
+    "roundResults": "Round {n} results",
+    "totals": "Total",
+    "nextRound": "Round {next} starts soon…",
+    "skip": "Skip ahead",
+    "gameOver": "Game over!",
+    "winnerLine": "{name} wins!",
+    "playAgain": "Play again",
+    "waitingAgain": "The host can start another game.",
+    "seeResults": "See results",
+    "finished": "Done!",
+    "roundShort": "R{n}/{total}",
+    "remove": "Remove",
+    "full": "This game is full.",
+    "badLink": "This link has expired. Ask for a new one in the chat.",
+    "offline": "Can't reach the game. Retrying…",
+    "howTo": "Swipe up to flick it into the bin. Streaks score extra!",
+    "score": "+{n}",
+    "streak": "Streak x{n}!",
+    "miss": "Miss",
+    "awards": {
+      "winner": "Winner",
+      "bestRound": "Best round",
+      "mostImproved": "Most improved"
+    }
+  },
+  "tuning": {
+    "rounds": 3,
+    "roundSeconds": 30,
+    "goalSpeed": 120,
+    "goalWidth": 110,
+    "gravity": 900,
+    "throwPower": 1,
+    "points": 10,
+    "streakBonus": 5
+  }
+}

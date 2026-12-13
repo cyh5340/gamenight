@@ -1,0 +1,10 @@
+{
+  "id": "reaction",
+  "engine": "arcade",
+  "title": "Quick Draw",
+  "style": "party",
+  "mechanic": "Reaction-time duel: the screen waits, then a signal appears at the same moment for everyone; first/fastest tap scores most; tapping before the signal is a false start penalty. Several signals per round.",
+  "minPlayers": 1,
+  "maxPlayers": 16,
+  "maxScorePerSecond": 40
+}

@@ -1,0 +1,10 @@
+{
+  "id": "pop",
+  "engine": "arcade",
+  "title": "Balloon Panic",
+  "style": "arcade",
+  "mechanic": "Targets pop up at random spots and shrink away; tap them fast (quicker tap = more points), don't tap decoys. Like whack-a-mole / balloon pop. Same spawn pattern for everyone.",
+  "minPlayers": 1,
+  "maxPlayers": 16,
+  "maxScorePerSecond": 120
+}

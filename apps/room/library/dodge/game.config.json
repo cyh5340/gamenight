@@ -1,0 +1,76 @@
+{
+  "_describe": {
+    "title": "Game name shown on every screen",
+    "tagline": "One line under the title",
+    "palette": "Colors: background, surface (cards/HUD), text, muted, accent (buttons), highlight (score), danger (warnings), plus game colors",
+    "cast": "Emoji for everything on screen",
+    "copy": "Every piece of on-screen text; keep {placeholders}",
+    "tuning": "Numbers that change how it feels (clamped to safe ranges)"
+  },
+  "title": "Meteor Shower",
+  "tagline": "Stay alive. Grab the stars. Don't get squished.",
+  "palette": {
+    "background": "#0b0d1e",
+    "surface": "#1a1d38",
+    "text": "#f4f6f8",
+    "muted": "#9aa8b5",
+    "accent": "#7c5cff",
+    "highlight": "#ffc145",
+    "danger": "#ff3b30"
+  },
+  "cast": {
+    "player": "🚀",
+    "hazard": [
+      "☄️",
+      "🪨",
+      "☄️"
+    ],
+    "pickup": "⭐",
+    "life": "❤️"
+  },
+  "copy": {
+    "join": "Join",
+    "namePlaceholder": "Your name",
+    "start": "Start",
+    "startSolo": "Play",
+    "inviteHint": "Friends can join from the same link.",
+    "waiting": "Waiting for the host to start…",
+    "roundIntro": "Round {n} of {total}",
+    "go": "Go!",
+    "lateJoin": "You'll jump in next round!",
+    "roundResults": "Round {n} results",
+    "totals": "Total",
+    "nextRound": "Round {next} starts soon…",
+    "skip": "Skip ahead",
+    "gameOver": "Game over!",
+    "winnerLine": "{name} wins!",
+    "playAgain": "Play again",
+    "waitingAgain": "The host can start another game.",
+    "seeResults": "See results",
+    "finished": "Done!",
+    "roundShort": "R{n}/{total}",
+    "remove": "Remove",
+    "full": "This game is full.",
+    "badLink": "This link has expired. Ask for a new one in the chat.",
+    "offline": "Can't reach the game. Retrying…",
+    "howTo": "Drag to steer. Dodge everything. Grab the stars.",
+    "hit": "Ouch!",
+    "out": "Out of lives!",
+    "awards": {
+      "winner": "Winner",
+      "bestRound": "Best round",
+      "mostImproved": "Most improved"
+    }
+  },
+  "tuning": {
+    "rounds": 3,
+    "roundSeconds": 30,
+    "lives": 3,
+    "hazardSpeed": 260,
+    "hazardsPerSecond": 2.4,
+    "pointsPerSecond": 10,
+    "pickupPoints": 25,
+    "playerSize": 54,
+    "speedUpPerRound": 1.25
+  }
+}

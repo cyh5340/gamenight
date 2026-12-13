@@ -1,0 +1,10 @@
+{
+  "id": "slice",
+  "engine": "arcade",
+  "title": "Fruit Frenzy",
+  "style": "arcade",
+  "mechanic": "Items are tossed up from the bottom in arcs; swipe across them to slice (+points, combos for several in one swipe); slicing a bomb costs points. Fruit-ninja style swipe game.",
+  "minPlayers": 1,
+  "maxPlayers": 16,
+  "maxScorePerSecond": 120
+}

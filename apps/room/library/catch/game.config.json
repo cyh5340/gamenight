@@ -1,0 +1,84 @@
+{
+  "_describe": {
+    "title": "Game name shown on every screen",
+    "tagline": "One line under the title",
+    "palette": "Colors: background, surface (cards/HUD), text, muted, accent (buttons), highlight (score), danger (warnings), plus game colors",
+    "cast": "Emoji for everything on screen",
+    "copy": "Every piece of on-screen text; keep {placeholders}",
+    "tuning": "Numbers that change how it feels (clamped to safe ranges)"
+  },
+  "title": "Snack Attack",
+  "tagline": "Catch the good stuff. Dodge the gross stuff.",
+  "palette": {
+    "background": "#1d1a2f",
+    "surface": "#2c2846",
+    "text": "#f4f6f8",
+    "muted": "#9aa8b5",
+    "accent": "#ff5a5f",
+    "highlight": "#ffc145",
+    "danger": "#ff3b30"
+  },
+  "cast": {
+    "player": "🧺",
+    "good": [
+      "🍩",
+      "🍪",
+      "🧁",
+      "🍓"
+    ],
+    "golden": "🌟",
+    "bad": [
+      "🥦",
+      "🧅",
+      "🐟"
+    ]
+  },
+  "copy": {
+    "join": "Join",
+    "namePlaceholder": "Your name",
+    "start": "Start",
+    "startSolo": "Play",
+    "inviteHint": "Friends can join from the same link.",
+    "waiting": "Waiting for the host to start…",
+    "roundIntro": "Round {n} of {total}",
+    "go": "Go!",
+    "lateJoin": "You'll jump in next round!",
+    "roundResults": "Round {n} results",
+    "totals": "Total",
+    "nextRound": "Round {next} starts soon…",
+    "skip": "Skip ahead",
+    "gameOver": "Game over!",
+    "winnerLine": "{name} wins!",
+    "playAgain": "Play again",
+    "waitingAgain": "The host can start another game.",
+    "seeResults": "See results",
+    "finished": "Done!",
+    "roundShort": "R{n}/{total}",
+    "remove": "Remove",
+    "full": "This game is full.",
+    "badLink": "This link has expired. Ask for a new one in the chat.",
+    "offline": "Can't reach the game. Retrying…",
+    "howTo": "Drag to move. Catch the treats, dodge the veggies!",
+    "goodHit": "+{n}",
+    "badHit": "-{n}",
+    "goldenHit": "+{n}!",
+    "awards": {
+      "winner": "Winner",
+      "bestRound": "Best round",
+      "mostImproved": "Most improved"
+    }
+  },
+  "tuning": {
+    "rounds": 3,
+    "roundSeconds": 30,
+    "fallSpeed": 220,
+    "spawnPerSecond": 2.2,
+    "speedUpPerRound": 1.25,
+    "catcherSize": 70,
+    "goodPoints": 10,
+    "goldenPoints": 30,
+    "badPenalty": 20,
+    "badChance": 0.28,
+    "goldenChance": 0.07
+  }
+}

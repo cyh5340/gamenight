@@ -1,0 +1,10 @@
+{
+  "id": "memory",
+  "engine": "arcade",
+  "title": "Match Mania",
+  "style": "party",
+  "mechanic": "Memory/concentration race: a grid of face-down cards with emoji pairs; flip two at a time to find matches; clear the board for a bonus and a bigger board. Everyone gets the same layout at once.",
+  "minPlayers": 1,
+  "maxPlayers": 16,
+  "maxScorePerSecond": 40
+}

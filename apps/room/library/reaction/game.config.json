@@ -1,0 +1,74 @@
+{
+  "_describe": {
+    "title": "Game name shown on every screen",
+    "tagline": "One line under the title",
+    "palette": "Colors: background, surface (cards/HUD), text, muted, accent (buttons), highlight (score), danger (warnings), plus game colors",
+    "cast": "Emoji for everything on screen",
+    "copy": "Every piece of on-screen text; keep {placeholders}",
+    "tuning": "Numbers that change how it feels (clamped to safe ranges)"
+  },
+  "title": "Quick Draw",
+  "tagline": "Wait for it… wait for it… TAP.",
+  "palette": {
+    "background": "#2b1d14",
+    "surface": "#3d2b1f",
+    "text": "#f4f6f8",
+    "muted": "#9aa8b5",
+    "accent": "#e4572e",
+    "highlight": "#ffc145",
+    "danger": "#ff3b30",
+    "ready": "#3d2b1f",
+    "goColor": "#2e933c"
+  },
+  "cast": {
+    "player": "🤠",
+    "wait": "🌵",
+    "signal": "🔔",
+    "early": "💥"
+  },
+  "copy": {
+    "join": "Join",
+    "namePlaceholder": "Your name",
+    "start": "Start",
+    "startSolo": "Play",
+    "inviteHint": "Friends can join from the same link.",
+    "waiting": "Waiting for the host to start…",
+    "roundIntro": "Round {n} of {total}",
+    "go": "Go!",
+    "lateJoin": "You'll jump in next round!",
+    "roundResults": "Round {n} results",
+    "totals": "Total",
+    "nextRound": "Round {next} starts soon…",
+    "skip": "Skip ahead",
+    "gameOver": "Game over!",
+    "winnerLine": "{name} wins!",
+    "playAgain": "Play again",
+    "waitingAgain": "The host can start another game.",
+    "seeResults": "See results",
+    "finished": "Done!",
+    "roundShort": "R{n}/{total}",
+    "remove": "Remove",
+    "full": "This game is full.",
+    "badLink": "This link has expired. Ask for a new one in the chat.",
+    "offline": "Can't reach the game. Retrying…",
+    "howTo": "When the bell rings, tap as fast as you can. Too early and you lose points!",
+    "waitText": "Wait for it…",
+    "tapNow": "TAP!",
+    "early": "Too early! -{n}",
+    "fast": "{ms} ms!",
+    "awards": {
+      "winner": "Winner",
+      "bestRound": "Best round",
+      "mostImproved": "Most improved"
+    }
+  },
+  "tuning": {
+    "rounds": 3,
+    "roundSeconds": 30,
+    "signals": 5,
+    "maxPoints": 100,
+    "earlyPenalty": 30,
+    "minWaitSeconds": 1.5,
+    "maxWaitSeconds": 4
+  }
+}

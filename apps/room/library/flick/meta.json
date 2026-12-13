@@ -1,0 +1,10 @@
+{
+  "id": "flick",
+  "engine": "arcade",
+  "title": "Trash Talk",
+  "style": "arcade",
+  "mechanic": "Swipe up to throw/flick a ball toward a moving goal at the top (basketball, paper-into-bin, snowball at a target); goal moves faster with streaks; scores and streak bonuses. Aim and throw.",
+  "minPlayers": 1,
+  "maxPlayers": 16,
+  "maxScorePerSecond": 50
+}

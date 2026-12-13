@@ -1,0 +1,10 @@
+{
+  "id": "stack",
+  "engine": "arcade",
+  "title": "Tower Topple",
+  "style": "arcade",
+  "mechanic": "A block slides back and forth; tap to drop it on the tower; the overhang is sliced off so the tower narrows; perfect drops give a bonus; miss entirely = done. Timing / stacking game.",
+  "minPlayers": 1,
+  "maxPlayers": 16,
+  "maxScorePerSecond": 60
+}

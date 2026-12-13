@@ -1,0 +1,14 @@
+{
+  "name": "gamenight-generated-game",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "selftest": "node selftest.mjs"
+  },
+  "dependencies": {
+    "express": "5.1.0",
+    "socket.io": "4.8.1",
+    "socket.io-client": "4.8.1"
+  }
+}

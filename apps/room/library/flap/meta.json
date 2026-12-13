@@ -1,0 +1,10 @@
+{
+  "id": "flap",
+  "engine": "arcade",
+  "title": "Pigeon Flap",
+  "style": "arcade",
+  "mechanic": "Tap to flap upward against gravity and fly through gaps in scrolling walls; each gap passed scores; coins in gaps for bonus; hitting a wall = done for the round. Flappy-style.",
+  "minPlayers": 1,
+  "maxPlayers": 16,
+  "maxScorePerSecond": 30
+}

@@ -1,0 +1,10 @@
+{
+  "id": "catch",
+  "engine": "arcade",
+  "title": "Snack Attack",
+  "style": "arcade",
+  "mechanic": "Drag a catcher left/right along the bottom to catch falling good items (+points, golden = bonus) and avoid bad ones (-points); falls faster each round. Everyone plays the same drop pattern at once.",
+  "minPlayers": 1,
+  "maxPlayers": 16,
+  "maxScorePerSecond": 90
+}

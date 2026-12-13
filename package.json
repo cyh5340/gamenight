@@ -15,7 +15,8 @@
     "deploy:home": "tsx scripts/deploy-home.ts",
     "rooms:cleanup": "tsx scripts/rooms-cleanup.ts",
     "setup:secrets": "tsx scripts/setup-secrets.ts",
-    "seed:library": "tsx scripts/seed-library.ts"
+    "seed:library": "tsx scripts/seed-library.ts",
+    "library:check": "tsx scripts/library-check.ts"
   },
   "devDependencies": {
     "@linqapp/sdk": "0.90.2",
