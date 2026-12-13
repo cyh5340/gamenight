@@ -3,113 +3,443 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>gc-games</title>
+<title>game night 🎮 — a bot that turns your group chat into a video game</title>
+<meta name="description" content="Add the number to your iMessage group chat, text /play and a word, get a tiny ridiculous game made just for you.">
 <style>
   :root {
-    --bg: #fff8ef; --ink: #1d1a24; --muted: #6b6475; --card: #ffffff;
-    --accent: #ff5c8a; --accent2: #5b8cff; --line: #eee3d6;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #16141c; --ink: #f4effa; --muted: #a59fb0; --card: #221f2b; --line: #332f3d; }
+    --paper: #fff4e0;
+    --ink: #17131f;
+    --pink: #ff4f9a;
+    --lime: #c6ff3d;
+    --blue: #4d7cff;
+    --sun: #ffd23f;
+    --grape: #9b5cff;
+    --bubble-gray: #e9e6ef;
+    --imsg: #1f8bff;
+    --shadow: 5px 5px 0 var(--ink);
   }
   * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  html, body { overflow-x: clip; }
   body {
-    margin: 0; font-family: ui-rounded, system-ui, -apple-system, sans-serif;
-    background: var(--bg); color: var(--ink); line-height: 1.5;
+    margin: 0; color: var(--ink);
+    font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, -apple-system, sans-serif;
+    background:
+      radial-gradient(circle at 1px 1px, rgba(23,19,31,.13) 1.3px, transparent 1.6px) 0 0 / 22px 22px,
+      var(--paper);
+    line-height: 1.45;
   }
-  main { max-width: 34rem; margin: 0 auto; padding: 3.5rem 1.25rem 4rem; }
-  h1 { font-size: 2.6rem; line-height: 1.1; margin: 0 0 .75rem; letter-spacing: -.02em; }
-  .lede { color: var(--muted); font-size: 1.1rem; margin: 0 0 2rem; }
+  a { color: inherit; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 1.2rem; }
 
-  .number-card {
-    background: var(--card); border: 2px solid var(--line); border-radius: 1.25rem;
-    padding: 1.5rem; text-align: center; box-shadow: 0 6px 0 var(--line);
+  /* ---------- ticker ---------- */
+  .ticker { background: var(--ink); color: var(--lime); overflow: hidden; white-space: nowrap; border-bottom: 3px solid var(--ink); }
+  .ticker-track { display: inline-block; padding: .55rem 0; animation: scroll 38s linear infinite; font-weight: 800; letter-spacing: .02em; }
+  .ticker-track span { margin: 0 1.4rem; }
+  .ticker-track span::before { content: "✦"; color: var(--pink); margin-right: 1.4rem; }
+  @keyframes scroll { to { transform: translateX(-50%); } }
+
+  /* ---------- hero ---------- */
+  .hero { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,.85fr); gap: 2.5rem; align-items: center; padding: 3.2rem 0 2rem; }
+  .kicker {
+    display: inline-block; background: var(--sun); border: 3px solid var(--ink); box-shadow: var(--shadow);
+    padding: .3rem .8rem; border-radius: 999px; font-weight: 900; transform: rotate(-3deg); font-size: .95rem;
   }
-  .label { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
-  .number {
-    display: block; font-size: 2.1rem; font-weight: 800; margin: .35rem 0 1.1rem;
-    font-variant-numeric: tabular-nums; color: var(--ink); text-decoration: none;
+  h1 {
+    font-size: clamp(3.2rem, 8.5vw, 5.4rem); line-height: .88; white-space: nowrap; margin: 1.1rem 0 1rem; letter-spacing: -.045em; font-weight: 900;
   }
-  .actions { display: flex; gap: .6rem; justify-content: center; flex-wrap: wrap; }
+  h1 .w { display: inline-block; }
+  h1 .w:nth-child(1) { transform: rotate(-2deg); }
+  h1 .w:nth-child(2) { transform: rotate(1.5deg); color: var(--pink); -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }
+  h1 .w:nth-child(3) { font-size: .8em; display: inline-block; animation: wiggle 2.4s ease-in-out infinite; transform-origin: 50% 80%; }
+  @keyframes wiggle { 0%,100% { transform: rotate(-8deg); } 50% { transform: rotate(10deg) scale(1.08); } }
+  .lede { font-size: 1.2rem; max-width: 32rem; margin: 0 0 1.6rem; }
+  .lede s { opacity: .55; }
+  mark { background: var(--lime); padding: 0 .25em; border-radius: .25em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+
+  /* ---------- ticket (the number) ---------- */
+  .ticket {
+    position: relative; display: flex; background: #fff; border: 3px solid var(--ink); border-radius: 18px;
+    box-shadow: 8px 8px 0 var(--ink); max-width: 30rem; transform: rotate(-1deg);
+  }
+  .ticket-main { padding: 1.1rem 1.3rem 1.2rem; flex: 1; }
+  .ticket-stub {
+    writing-mode: vertical-rl; text-orientation: mixed; background: var(--pink); color: #fff; font-weight: 900;
+    letter-spacing: .12em; padding: .8rem .55rem; border-left: 3px dashed var(--ink); border-radius: 0 15px 15px 0;
+    display: flex; align-items: center; justify-content: center; font-size: .8rem;
+  }
+  .ticket .label { font-size: .75rem; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; opacity: .65; }
+  .number { display: block; font-size: clamp(2rem, 5.4vw, 2.7rem); font-weight: 900; letter-spacing: -.02em; text-decoration: none; margin: .1rem 0 .8rem; font-variant-numeric: tabular-nums; }
+  .btns { display: flex; gap: .55rem; flex-wrap: wrap; }
   .btn {
-    font: inherit; font-weight: 700; font-size: .95rem; border: 0; cursor: pointer;
-    padding: .7rem 1.1rem; border-radius: 999px; text-decoration: none;
-    background: var(--accent); color: #fff;
+    font: inherit; font-weight: 900; font-size: .95rem; cursor: pointer; text-decoration: none; color: var(--ink);
+    background: var(--lime); border: 3px solid var(--ink); border-radius: 12px; padding: .55rem .95rem;
+    box-shadow: 3px 3px 0 var(--ink); transition: transform .08s, box-shadow .08s; display: inline-flex; align-items: center; gap: .4rem;
   }
-  .btn.secondary { background: transparent; color: var(--ink); border: 2px solid var(--line); }
-  .btn:active { transform: translateY(1px); }
-  .missing { color: var(--muted); font-style: italic; }
+  .btn:hover { transform: translate(-1px,-1px); box-shadow: 4px 4px 0 var(--ink); }
+  .btn:active { transform: translate(3px,3px); box-shadow: 0 0 0 var(--ink); }
+  .btn.alt { background: #fff; }
+  .btn.pink { background: var(--pink); color: #fff; }
 
-  ol { list-style: none; padding: 0; margin: 2.5rem 0 0; counter-reset: step; }
-  ol li {
-    counter-increment: step; position: relative; padding: 0 0 1.4rem 3rem;
+  /* ---------- fake group chat ---------- */
+  .phone {
+    background: #fff; border: 3px solid var(--ink); border-radius: 34px; box-shadow: 10px 10px 0 var(--grape);
+    padding: 1rem .9rem 1.1rem; transform: rotate(2deg); position: relative; max-width: 360px; justify-self: center; width: 100%;
   }
-  ol li::before {
-    content: counter(step); position: absolute; left: 0; top: -.1rem;
-    width: 2.1rem; height: 2.1rem; border-radius: 50%; display: grid; place-items: center;
-    background: var(--accent2); color: #fff; font-weight: 800;
+  .phone-head { text-align: center; padding-bottom: .6rem; border-bottom: 2px solid var(--bubble-gray); margin-bottom: .6rem; }
+  .phone-head .faces { font-size: 1.5rem; letter-spacing: -.35em; padding-right: .35em; }
+  .phone-head b { display: block; font-size: .85rem; }
+  .phone-head small { opacity: .55; font-size: .72rem; }
+  .chat { height: 330px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: .3rem; font-size: .93rem; }
+  .msg { max-width: 82%; padding: .45rem .75rem; border-radius: 18px; animation: pop .28s cubic-bezier(.3,1.6,.6,1) both; word-wrap: break-word; }
+  .msg .who { display: block; font-size: .66rem; opacity: .55; margin: 0 0 .1rem .2rem; font-weight: 800; }
+  .them { align-self: flex-start; background: var(--bubble-gray); border-bottom-left-radius: 5px; }
+  .me { align-self: flex-end; background: var(--imsg); color: #fff; border-bottom-right-radius: 5px; }
+  .bot { align-self: flex-start; background: var(--sun); border: 2px solid var(--ink); border-bottom-left-radius: 5px; font-weight: 700; }
+  .game-card { align-self: flex-start; width: 78%; border: 2px solid var(--ink); border-radius: 16px; overflow: hidden; animation: pop .3s cubic-bezier(.3,1.6,.6,1) both; }
+  .game-card .art { height: 78px; display: grid; place-items: center; font-size: 2.3rem; background: linear-gradient(135deg, var(--blue), var(--grape)); }
+  .game-card .meta { background: #fff; padding: .35rem .6rem; font-size: .75rem; }
+  .game-card .meta b { display: block; font-size: .85rem; }
+  .typing { align-self: flex-start; background: var(--bubble-gray); border-radius: 18px; padding: .55rem .8rem; display: flex; gap: 4px; }
+  .typing i { width: 7px; height: 7px; border-radius: 50%; background: #8d879a; animation: dot 1s infinite; }
+  .typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
+  @keyframes dot { 0%,60%,100% { transform: translateY(0); opacity: .5; } 30% { transform: translateY(-4px); opacity: 1; } }
+  @keyframes pop { from { transform: scale(.6) translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .sticker {
+    position: absolute; font-weight: 900; border: 3px solid var(--ink); border-radius: 999px; padding: .3rem .7rem;
+    box-shadow: 3px 3px 0 var(--ink); font-size: .8rem; white-space: nowrap;
   }
-  ol b { display: block; }
-  ol span { color: var(--muted); }
-  code { background: var(--line); padding: .05rem .4rem; border-radius: .35rem; font-weight: 700; }
+  .s1 { top: -16px; right: -18px; background: var(--lime); transform: rotate(9deg); }
+  .s2 { bottom: -16px; left: -24px; background: var(--pink); color: #fff; transform: rotate(-11deg); }
 
-  .footer { margin-top: 2rem; padding-top: 1.5rem; border-top: 2px dashed var(--line); color: var(--muted); font-size: .9rem; }
-  .footer a { color: var(--accent2); font-weight: 700; }
+  /* ---------- section headings ---------- */
+  h2 { font-size: clamp(2rem, 5vw, 3rem); letter-spacing: -.035em; line-height: 1; margin: 0 0 1.4rem; font-weight: 900; }
+  h2 .hl { background: var(--sun); padding: 0 .2em; border: 3px solid var(--ink); border-radius: .2em; display: inline-block; transform: rotate(-2deg); }
+  section { padding: 2.6rem 0; }
+
+  /* ---------- steps ---------- */
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.3rem; }
+  .note {
+    border: 3px solid var(--ink); box-shadow: var(--shadow); border-radius: 6px; padding: 1.2rem 1.1rem 1.3rem; position: relative;
+  }
+  .note:nth-child(1) { background: #ffe1ef; transform: rotate(-2deg); }
+  .note:nth-child(2) { background: #e3ffb0; transform: rotate(1.5deg); }
+  .note:nth-child(3) { background: #dfe7ff; transform: rotate(-1deg); }
+  .note::before { /* tape */
+    content: ""; position: absolute; top: -13px; left: 50%; width: 74px; height: 22px; transform: translateX(-50%) rotate(-4deg);
+    background: rgba(255,255,255,.65); border: 2px solid rgba(23,19,31,.25);
+  }
+  .note .n { font-size: 2.6rem; font-weight: 900; line-height: 1; }
+  .note h3 { margin: .3rem 0 .4rem; font-size: 1.25rem; letter-spacing: -.01em; }
+  .note p { margin: 0; }
+  code, .cmd {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace; font-weight: 800; background: var(--ink); color: var(--lime);
+    padding: .08em .4em; border-radius: .35em; font-size: .92em;
+  }
+
+  /* ---------- command builder ---------- */
+  .builder {
+    background: var(--ink); color: #fff; border-radius: 26px; padding: 2rem 1.6rem; box-shadow: 10px 10px 0 var(--pink);
+    display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 2rem; align-items: center;
+  }
+  .builder > div { min-width: 0; }
+  .builder h2 { color: #fff; }
+  .builder h2 .hl { color: var(--ink); }
+  .builder p { opacity: .8; margin: 0 0 1rem; }
+  .field { display: flex; align-items: stretch; background: #fff; border-radius: 14px; border: 3px solid var(--lime); overflow: hidden; }
+  .field .pre { font-family: ui-monospace, Menlo, monospace; font-weight: 900; color: var(--ink); padding: 0 .2rem 0 .8rem; display: flex; align-items: center; font-size: 1.1rem; }
+  .field input {
+    flex: 1; min-width: 0; border: 0; outline: 0; font: inherit; font-size: 1.1rem; font-weight: 700; padding: .8rem .5rem; color: var(--ink);
+    font-family: ui-monospace, Menlo, monospace;
+  }
+  .field button { border: 0; border-left: 3px solid var(--ink); background: var(--sun); font-size: 1.4rem; padding: 0 .9rem; cursor: pointer; }
+  .field button:active { transform: rotate(30deg); }
+  .builder .btns { margin-top: .9rem; }
+  .preview { display: flex; flex-direction: column; gap: .5rem; align-items: flex-end; }
+  .preview .me { font-size: 1.15rem; padding: .6rem 1rem; max-width: 100%; }
+  .preview .bot { align-self: flex-start; color: var(--ink); }
+  .preview .delivered { font-size: .72rem; opacity: .5; }
+  .hint { font-size: .85rem; opacity: .6; margin-top: .7rem; }
+
+  /* ---------- faq ---------- */
+  .faq { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem 1.4rem; }
+  details {
+    background: #fff; border: 3px solid var(--ink); border-radius: 14px; padding: .85rem 1rem; box-shadow: 4px 4px 0 var(--ink);
+  }
+  summary { font-weight: 900; cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 1rem; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "+"; font-size: 1.3rem; line-height: 1; transition: transform .2s; }
+  details[open] summary::after { transform: rotate(45deg); }
+  details p { margin: .55rem 0 0; }
+
+  /* ---------- footer ---------- */
+  footer { padding: 2.5rem 0 3.5rem; text-align: center; }
+  .big-cta { font-size: clamp(1.6rem, 4.4vw, 2.4rem); font-weight: 900; letter-spacing: -.03em; margin: 0 0 1rem; }
+  footer small { display: block; margin-top: 1.6rem; opacity: .6; }
+
   .toast {
-    position: fixed; left: 50%; bottom: 1.5rem; transform: translate(-50%, 2rem); opacity: 0;
-    background: var(--ink); color: var(--bg); padding: .55rem 1rem; border-radius: 999px;
-    font-weight: 700; transition: .2s;
+    position: fixed; left: 50%; bottom: 1.4rem; transform: translate(-50%, 2.5rem) rotate(-2deg); opacity: 0; pointer-events: none;
+    background: var(--lime); border: 3px solid var(--ink); box-shadow: var(--shadow); padding: .55rem 1.1rem; border-radius: 999px;
+    font-weight: 900; transition: .22s cubic-bezier(.3,1.6,.6,1); z-index: 10;
   }
-  .toast.show { transform: translate(-50%, 0); opacity: 1; }
+  .toast.show { transform: translate(-50%, 0) rotate(-2deg); opacity: 1; }
+
+  /* confetti */
+  .confetti { position: fixed; top: -20px; font-size: 1.4rem; pointer-events: none; z-index: 20; animation: fall linear forwards; }
+  @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
+
+  @media (max-width: 820px) {
+    .hero, .builder { grid-template-columns: minmax(0,1fr); }
+    .builder { padding: 1.6rem 1.1rem; }
+    .steps, .faq { grid-template-columns: 1fr; }
+    .phone { transform: rotate(1.5deg); }
+    .s2 { left: -6px; }
+    h1 { font-size: clamp(2.6rem, 13vw, 3.4rem); }
+    .hero { padding-top: 2.2rem; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
 </style>
 </head>
 <body>
-<main>
-  <h1>a tiny game for your group chat, every week 🎮</h1>
-  <p class="lede">Add this number to your iMessage group. Every Sunday it drops a small, silly browser game riffing on whatever your chat's been talking about. Compete for the high score, roast each other, repeat.</p>
 
-  <section class="number-card" aria-live="polite">
-    <div class="label">add this number to your group chat</div>
-    <a class="number" id="number" href="#">…</a>
-    <div class="actions" id="actions" hidden>
-      <button class="btn" id="copy">Copy number</button>
-      <a class="btn secondary" href="/contact.vcf">Save contact</a>
-      <a class="btn secondary" id="text">Text it</a>
+<div class="ticker" aria-hidden="true"><div class="ticker-track" id="ticker"></div></div>
+
+<main class="wrap">
+  <!-- ======== HERO ======== -->
+  <div class="hero">
+    <div>
+      <span class="kicker">⚠️ warning: may cause group chat beef</span>
+      <h1><span class="w">game</span> <span class="w">night</span> <span class="w">🎮</span></h1>
+      <p class="lede">
+        A bot that lives in your iMessage group chat and makes a <mark>tiny, ridiculous video game</mark>
+        out of literally any word you throw at it. <s>Productivity</s> Bragging rights, delivered.
+      </p>
+
+      <div class="ticket">
+        <div class="ticket-main">
+          <div class="label">add this number to your group chat</div>
+          <a class="number" id="number" href="#">(650) 709-6240</a>
+          <div class="btns">
+            <button class="btn" id="copy">📋 Copy number</button>
+            <a class="btn alt" id="save">💾 Save contact</a>
+          </div>
+        </div>
+        <div class="ticket-stub">ADMIT: THE WHOLE CHAT</div>
+      </div>
+    </div>
+
+    <div class="phone" aria-label="Example group chat">
+      <span class="sticker s1">real footage*</span>
+      <span class="sticker s2">no app needed</span>
+      <div class="phone-head">
+        <div class="faces">🦝🐸🦄🍕</div>
+        <b>the group chat (do not mute)</b>
+        <small>4 people · 1 bot · 0 chill</small>
+      </div>
+      <div class="chat" id="chat"></div>
+    </div>
+  </div>
+
+  <!-- ======== HOW IT WORKS ======== -->
+  <section id="how">
+    <h2>how it works <span class="hl">(it's easy)</span></h2>
+    <div class="steps">
+      <div class="note">
+        <div class="n">1</div>
+        <h3>Add the number to your group chat</h3>
+        <p>Yes, <em>that</em> group chat. The one with the cursed memes and 400 unread messages.</p>
+      </div>
+      <div class="note">
+        <div class="n">2</div>
+        <h3>Text <span class="cmd">/play</span> + a word</h3>
+        <p><span class="cmd">/play pickle</span>, <span class="cmd">/play landlord</span>, <span class="cmd">/play dave's car</span>. Anything. The weirder the better.</p>
+      </div>
+      <div class="note">
+        <div class="n">3</div>
+        <h3>Play. Lose. Blame lag.</h3>
+        <p>A brand-new game lands in the chat in about a minute. Beat your friends' high score, screenshot it, never let them forget it.</p>
+      </div>
     </div>
   </section>
 
-  <ol>
-    <li><b>Save the contact</b><span>so it shows up as GC Games, not a random number.</span></li>
-    <li><b>Add it to a group chat</b><span>any iMessage group with 2+ friends.</span></li>
-    <li><b>Wait for Sunday, or text <code>drop</code></b><span>and a fresh game lands in the chat within a minute or two.</span></li>
-    <li><b>Play, then gloat</b><span>the games pick up your chat's inside jokes. Gently. Nothing mean.</span></li>
-  </ol>
+  <!-- ======== COMMAND BUILDER ======== -->
+  <section>
+    <div class="builder">
+      <div>
+        <h2>try it <span class="hl">rn</span></h2>
+        <p>Type a word (or a game name, or your friend's worst habit). We'll write the text for you.</p>
+        <div class="field">
+          <span class="pre">/play</span>
+          <input id="word" maxlength="40" placeholder="haunted toaster" autocomplete="off" aria-label="Word or game name">
+          <button id="dice" title="Give me an idea" aria-label="Random idea">🎲</button>
+        </div>
+        <div class="btns">
+          <a class="btn pink" id="send">💬 Text it to the bot</a>
+          <button class="btn alt" id="copycmd">📋 Copy command</button>
+        </div>
+        <div class="hint">On a phone, "Text it" opens Messages with the command ready. Works best in your group chat, though.</div>
+      </div>
+      <div class="preview" aria-live="polite">
+        <div class="msg me" id="preview">/play haunted toaster</div>
+        <span class="delivered">Delivered</span>
+        <div class="msg bot" id="reply">🔨 Building… do NOT open the oven</div>
+      </div>
+    </div>
+  </section>
 
-  <div class="footer">
-    <p>Privacy: messages stay in memory only, used just for game ideas, never saved to disk. Remove the number from the chat anytime to stop.</p>
-    <p>Want a taste first? <a href="/games/fallback.html">Play the classic: Snack Attack →</a></p>
-  </div>
+  <!-- ======== FAQ ======== -->
+  <section>
+    <h2>questions <span class="hl">nobody asked</span></h2>
+    <div class="faq">
+      <details><summary>Do I need to download an app?</summary><p>Nope. The game is a link. Tap it, play it in your browser, go back to arguing.</p></details>
+      <details><summary>What can I put after /play?</summary><p>Any word, phrase or game idea: <span class="cmd">/play pigeon</span>, <span class="cmd">/play tax season</span>, <span class="cmd">/play speedrun my commute</span>. Keep it friendly, it's a party not a roast battle.</p></details>
+      <details><summary>Does it work in 1-on-1 chats?</summary><p>It's built for group chats (2+ friends). Games are better with witnesses.</p></details>
+      <details><summary>Is it free?</summary><p>Yes. Your dignity after losing to your cousin at "Haunted Toaster" is not covered.</p></details>
+      <details><summary>Are the games good?</summary><p>Sometimes they're incredible. Sometimes they're a square that runs from a bigger square. Both are canon.</p></details>
+      <details><summary>Can I pause?</summary><p>Yes. Tap ⏸ when your mom calls. The game will wait. Your friends won't.</p></details>
+    </div>
+  </section>
+
+  <footer>
+    <p class="big-cta">your group chat is boring.<br>fix it with one text 👇</p>
+    <div class="btns" style="justify-content:center">
+      <button class="btn" id="copy2">📋 Copy (650) 709-6240</button>
+      <a class="btn alt" href="/games/fallback.html">🕹️ Play a sample game</a>
+    </div>
+    <small>*not real footage. but it could be.</small>
+  </footer>
 </main>
+
 <div class="toast" id="toast">copied ✨</div>
 
 <script>
   const $ = (id) => document.getElementById(id);
-  // Number shown on the page (hardcoded here, not read from the server).
+  // The bot's number (hardcoded on purpose, not read from the server).
   const phone = '+16507096240';
   const display = '(650) 709-6240';
+  const smsLink = (body) => 'sms:' + phone + (body ? '&body=' + encodeURIComponent(body) : '');
+
+  const ideas = [
+    'haunted toaster', 'pigeon', "dave's car", 'tax season', 'landlord', 'gym bro', 'pickle',
+    'moms group chat', 'raccoon heist', 'sourdough', 'monday', 'cat vs roomba', 'airport security',
+    'spicy noodles', 'the group project', 'goose', 'fantasy football', 'lost airpod', 'brunch',
+  ];
+
+  // ticker
+  const tick = ideas.map((w) => `<span>/play ${w}</span>`).join('');
+  $('ticker').innerHTML = tick + tick;
+
+  // number + contact card
   $('number').textContent = display;
-  $('number').href = 'sms:' + phone;
-  $('text').href = 'sms:' + phone + '&body=' + encodeURIComponent('drop');
-  $('actions').hidden = false;
-  const vcf = ['BEGIN:VCARD', 'VERSION:3.0', 'FN:GC Games', 'N:;GC Games;;;', 'TEL;TYPE=CELL:' + phone, 'URL:' + location.origin, 'END:VCARD', ''].join('\r\n');
-  const save = document.querySelector('a[href="/contact.vcf"]');
-  save.href = URL.createObjectURL(new Blob([vcf], { type: 'text/vcard' }));
-  save.download = 'gc-games.vcf';
-  $('copy').onclick = async () => {
-    try { await navigator.clipboard.writeText(phone); } catch { prompt('Copy this number:', phone); return; }
+  $('number').href = smsLink();
+  const vcf = ['BEGIN:VCARD', 'VERSION:3.0', 'FN:Game Night 🎮', 'N:;Game Night;;;', 'TEL;TYPE=CELL:' + phone,
+    'URL:' + location.origin, 'END:VCARD', ''].join('\r\n');
+  $('save').href = URL.createObjectURL(new Blob([vcf], { type: 'text/vcard' }));
+  $('save').download = 'game-night.vcf';
+
+  function toast(msg) {
+    $('toast').textContent = msg;
     $('toast').classList.add('show');
-    setTimeout(() => $('toast').classList.remove('show'), 1400);
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => $('toast').classList.remove('show'), 1500);
+  }
+  function confetti() {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const bits = ['🎮', '✨', '🕹️', '🎉', '👾', '⭐'];
+    for (let i = 0; i < 18; i++) {
+      const c = document.createElement('span');
+      c.className = 'confetti';
+      c.textContent = bits[i % bits.length];
+      c.style.left = Math.random() * 100 + 'vw';
+      c.style.animationDuration = 1.6 + Math.random() * 1.6 + 's';
+      c.style.animationDelay = Math.random() * .3 + 's';
+      document.body.appendChild(c);
+      setTimeout(() => c.remove(), 3800);
+    }
+  }
+  async function copy(text, msg) {
+    try { await navigator.clipboard.writeText(text); } catch { prompt('Copy this:', text); return; }
+    toast(msg); confetti();
+  }
+  $('copy').onclick = () => copy(phone, 'copied! now go add it ✨');
+  $('copy2').onclick = () => copy(phone, 'copied! your chat thanks you 🫡');
+
+  // command builder
+  const replies = [
+    '🔨 Building… do NOT open the oven',
+    '🧪 Building… mixing questionable chemicals',
+    '🎰 Building… rolling the game dice',
+    '🏗️ Building… hard hats on, everyone',
+    '🔮 Building… consulting the group chat spirits',
+  ];
+  function cmd() { return '/play ' + ($('word').value.trim() || $('word').placeholder); }
+  function updatePreview() {
+    $('preview').textContent = cmd();
+    $('send').href = smsLink(cmd());
+  }
+  $('word').addEventListener('input', updatePreview);
+  $('word').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('send').click(); });
+  $('dice').onclick = () => {
+    $('word').value = ideas[Math.floor(Math.random() * ideas.length)];
+    $('reply').textContent = replies[Math.floor(Math.random() * replies.length)];
+    updatePreview();
   };
+  $('copycmd').onclick = () => copy(cmd(), 'command copied 🎮');
+  updatePreview();
+
+  // fake group chat, on loop
+  const script = [
+    { t: 'them', who: 'maya', text: 'im so bored' },
+    { t: 'them', who: 'jordan', text: 'same. someone do something' },
+    { t: 'me', text: '/play raccoon heist' },
+    { t: 'typing' },
+    { t: 'bot', text: '🔨 Building… do NOT open the oven' },
+    { t: 'typing' },
+    { t: 'bot', text: '🎮 NEW GAME JUST DROPPED: Trash Panda Panic' },
+    { t: 'card', icon: '🦝🗑️', title: 'Trash Panda Panic', sub: 'tap to play · gamenight' },
+    { t: 'them', who: 'sam', text: 'WHY IS THIS SO HARD' },
+    { t: 'them', who: 'maya', text: '412 points. bow.' },
+    { t: 'them', who: 'jordan', text: 'skill issue tbh' },
+    { t: 'me', text: '/play jordan losing' },
+  ];
+  const chat = $('chat');
+  let step = 0;
+  function add(el) {
+    chat.appendChild(el);
+    while (chat.children.length > 9) chat.firstChild.remove();
+  }
+  function bubble(m) {
+    const d = document.createElement('div');
+    if (m.t === 'card') {
+      d.className = 'game-card';
+      d.innerHTML = `<div class="art">${m.icon}</div><div class="meta"><b></b><span></span></div>`;
+      d.querySelector('b').textContent = m.title;
+      d.querySelector('span').textContent = m.sub;
+      return d;
+    }
+    d.className = 'msg ' + m.t;
+    if (m.who) { const w = document.createElement('span'); w.className = 'who'; w.textContent = m.who; d.appendChild(w); }
+    d.appendChild(document.createTextNode(m.text));
+    return d;
+  }
+  function next() {
+    const typing = chat.querySelector('.typing');
+    if (typing) typing.remove();
+    if (step >= script.length) { step = 0; chat.innerHTML = ''; return setTimeout(next, 900); }
+    const m = script[step++];
+    if (m.t === 'typing') {
+      const t = document.createElement('div');
+      t.className = 'typing';
+      t.innerHTML = '<i></i><i></i><i></i>';
+      add(t);
+      return setTimeout(next, 1100);
+    }
+    add(bubble(m));
+    setTimeout(next, m.t === 'card' ? 1800 : 1300);
+  }
+  next();
 </script>
 </body>
 </html>
