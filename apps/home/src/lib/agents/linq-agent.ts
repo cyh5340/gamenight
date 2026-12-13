@@ -12,6 +12,7 @@ import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import { SANDBOX_LIMITS } from "./contract";
+import { FONTS, type ArtQuery } from "../assets";
 
 export const GameSpecSchema = z.object({
   style: z
@@ -188,6 +189,9 @@ export async function planGame(input: DesignInput & { catalog: CatalogEntry[]; b
 
 const ConfigSchema = z.object({
   configJson: z.string().describe("The complete new game.config.json as a JSON string"),
+  artQueries: z
+    .array(z.object({ emoji: z.string(), keywords: z.array(z.string()) }))
+    .describe("For every emoji in the new cast: 1-3 short English search words for an icon of it, most specific first (e.g. pigeon -> [\"pigeon\", \"dove\", \"bird\"])"),
 });
 
 /** Write a re-themed config for a saved game: same keys and types, everything else theirs. */
@@ -195,7 +199,7 @@ export async function customizeConfig(input: {
   defaultConfig: string;
   plan: Pick<Plan, "title" | "tagline" | "theme" | "playerCount">;
   idea: string | null;
-}): Promise<{ configJson: string; tokens?: number }> {
+}): Promise<{ configJson: string; artQueries: ArtQuery[]; tokens?: number }> {
   client ??= new OpenAI({
     apiKey: process.env.LLM_API_KEY || process.env.OPENAI_API_KEY,
     baseURL: process.env.LLM_BASE_URL || undefined,
@@ -210,6 +214,13 @@ export async function customizeConfig(input: {
 - cast: new emoji for every character/object that fit the theme (one emoji per value, same keys).
 - copy: rewrite every piece of on-screen text in the theme's voice: playful, short, same meaning and roughly the same length (buttons stay 1-3 words). Keep any {placeholders} exactly.
 - tuning: adjust numbers only if the request implies it (e.g. "harder", "quick", "chill") or for the player count; stay within sensible ranges.
+- look: make it feel like its own game, fitting the theme (a spooky request -> "Creepster", stars or drift, smoke; a kids' party -> "Fredoka", pill, confetti). Use only these values:
+  font: ${Object.keys(FONTS).map((f) => `"${f}"`).join(", ")}, or "system"
+  shape: rounded | pill | square | sticker;  background: solid | gradient | dots | stripes | stars | drift (+ drift: a SCENERY emoji that floats faintly by, e.g. ☁️ ❄️ 🫧 🍂 ✨, never one of the cast; or "")
+  particles: burst | confetti | sparkle | hearts | smoke;  hud: bar | bubble | ribbon
+  artStyle (how the characters are drawn): fluent-emoji-flat (clean modern), noto (soft, bubbly), twemoji (crisp, flat), emojione (glossy), fxemoji (bold, playful), game-icons (silhouettes in the accent color: dramatic, retro, fantasy), pixelarticons (pixel art, limited subjects), or system (the phone's own emoji)
+  Don't just keep the current look; pick what fits this request.
+- Leave "art" as {} (the platform fills it).
 - Keep "_describe" as is. Friendly and inclusive; no names of real people unless the request includes them.`,
     input: [
       `Request: ${input.idea ? `"${input.idea}"` : "(none: surprise them)"}`,
@@ -223,5 +234,5 @@ export async function customizeConfig(input: {
   });
   const out = response.output_parsed;
   if (!out) throw new Error(`No config returned (status=${response.status})`);
-  return { configJson: out.configJson, tokens: response.usage?.total_tokens };
+  return { configJson: out.configJson, artQueries: out.artQueries, tokens: response.usage?.total_tokens };
 }

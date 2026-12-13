@@ -55,7 +55,7 @@ export type Progress = (stage: "building" | "testing" | "deploying", detail?: st
 export interface GameBuilder {
   build(spec: GameSpec, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame>;
   /** Re-theme a saved game with a new config (no AI build). Only the Luxor builder supports it. */
-  deployTemplate?(template: TemplateRow, configJson: string, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame>;
+  deployTemplate?(template: TemplateRow, configJson: string, ctx: BuildContext, onProgress: Progress, files?: { path: string; data: Uint8Array }[]): Promise<BuiltGame>;
   destroy(ref: string): Promise<void>;
 }
 
@@ -187,6 +187,7 @@ class LuxorGameBuilder implements GameBuilder {
       const prep = await run(`rm -rf ${GAME_DIR} ${ENGINE_DIR} ${EXAMPLE_DIR} && cp -r ${KIT_DIR} ${GAME_DIR}`);
       if (!prep.ok) throw new Error(`prep failed: ${prep.out.slice(-500)}`);
       // The hand-built arcade engine and one game made with it: arcade games only need a game.js.
+      await uploadDir(session, join(repoLibraryDir(), "_shared"), ENGINE_DIR);
       await uploadDir(session, engineDir(), ENGINE_DIR);
       await uploadDir(session, join(repoLibraryDir(), "catch"), EXAMPLE_DIR);
       await session.writeFile(`${GAME_DIR}/BUILD_PROMPT.md`, buildPrompt(spec, ctx.sources ?? []));
@@ -250,7 +251,7 @@ class LuxorGameBuilder implements GameBuilder {
   }
 
   /** Re-theme a saved game: restore its code, drop in a new config, re-check, start. No AI runs. */
-  async deployTemplate(template: TemplateRow, configJson: string, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame> {
+  async deployTemplate(template: TemplateRow, configJson: string, ctx: BuildContext, onProgress: Progress, files: { path: string; data: Uint8Array }[] = []): Promise<BuiltGame> {
     const { session, run, url: exposedUrl, oneOff } = await this.open(ctx, false);
     try {
       onProgress("building", "re-theming a saved game");
@@ -266,6 +267,12 @@ class LuxorGameBuilder implements GameBuilder {
         if (!prep.ok) throw new Error(`template restore failed: ${prep.out.slice(-500)}`);
       }
       await session.writeFile(`${GAME_DIR}/game.config.json`, configJson);
+      // This game's own art and font (fetched for it just now).
+      for (const f of files) {
+        if (!/^assets\/[\w.-]+$/.test(f.path)) continue;
+        await session.mkdir(`${GAME_DIR}/public/assets`);
+        await session.writeFile(`${GAME_DIR}/public/${f.path}`, f.data);
+      }
 
       onProgress("testing");
       const check = await this.verify(session, run);

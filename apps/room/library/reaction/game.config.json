@@ -5,7 +5,9 @@
     "palette": "Colors: background, surface (cards/HUD), text, muted, accent (buttons), highlight (score), danger (warnings), plus game colors",
     "cast": "Emoji for everything on screen",
     "copy": "Every piece of on-screen text; keep {placeholders}",
-    "tuning": "Numbers that change how it feels (clamped to safe ranges)"
+    "tuning": "Numbers that change how it feels (clamped to safe ranges)",
+    "look": "How it looks (chosen per re-theme): font (display font name from the allowed list, or \"system\"), shape (rounded|pill|square|sticker), background (solid|gradient|dots|stripes|stars|drift), drift (emoji that floats in a \"drift\" background, or \"\"), particles (burst|confetti|sparkle|hearts|smoke), hud (bar|bubble|ribbon), artStyle (image style for the characters: system|fluent-emoji-flat|noto|twemoji|emojione|fxemoji|game-icons|pixelarticons)",
+    "art": "Filled in by the platform (fetched images, font, credits); never edit"
   },
   "title": "Quick Draw",
   "tagline": "Wait for it… wait for it… TAP.",
@@ -19,6 +21,15 @@
     "danger": "#ff3b30",
     "ready": "#3d2b1f",
     "goColor": "#2e933c"
+  },
+  "look": {
+    "shape": "sticker",
+    "background": "solid",
+    "particles": "smoke",
+    "hud": "ribbon",
+    "drift": "",
+    "artStyle": "twemoji",
+    "font": "Rye"
   },
   "cast": {
     "player": "🤠",
@@ -70,5 +81,6 @@
     "earlyPenalty": 30,
     "minWaitSeconds": 1.5,
     "maxWaitSeconds": 4
-  }
+  },
+  "art": {}
 }

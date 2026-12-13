@@ -1,5 +1,13 @@
 # Changelog
 
+## Per-game look and on-demand art (2026-12-13)
+
+- **Look regenerated per re-theme** (same single AI call): display font (16 Google Fonts, each checked OFL/Apache), shape (rounded, pill, square, sticker), animated background (solid, gradient, dots, moving stripes, twinkling stars, drifting scenery), scoring particles (burst, confetti, sparkle, hearts, smoke) and score bar (bar, bubbles, notched ribbon). Shared by every game (`_shared/public/look.js`); each library game has its own default look.
+- **Art downloaded only when a game needs it, never pre-stored:** the AI gives search words per character; the server finds an icon in the chosen style via Iconify's API (Fluent flat, Noto, Twemoji, EmojiOne, Firefox emoji, game-icons silhouettes tinted to the theme, pixel icons; OpenMoji excluded for share-alike), checks the set's license in the API response, and writes the SVGs plus the font's woff2 into that game's folder in the chat VM. 10 s budget, 1.5 MB cap; anything missing stays an emoji. Measured: 7 characters + font in ~1 s, 40–70 KB.
+- **Credits** for licenses that require them are generated and shown in the lobby.
+- Drifting scenery can never be a game character (it would look catchable).
+- Tests for fetching, keyword fallback, license refusal, tinting and the time budget.
+
 ## Hand-built game library, baked into the VM image; GitHub fallback (2026-12-13)
 
 - **Why:** OpenAI spend was ~$20 with almost no players. Nearly all of it was Codex building games from scratch (16 builds on the server plus development tests). Games are now built ahead of time instead of per request.

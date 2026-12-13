@@ -81,6 +81,7 @@ export function assembleRepoGame(id: string, outDir: string): RepoMeta {
   const meta = JSON.parse(readFileSync(join(src, "meta.json"), "utf8")) as RepoMeta;
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
+  cpSync(join(repoLibraryDir(), "_shared"), outDir, { recursive: true }); // look.js, used by every game
   if (meta.engine === "arcade") cpSync(engineDir(), outDir, { recursive: true });
   cpSync(src, outDir, { recursive: true, filter: (p) => !p.includes("node_modules") && !/selftest-\d+\.json$/.test(p) });
   return meta;

@@ -34,6 +34,17 @@
     .x { min-height:36px; width:auto; padding:4px 12px; margin:0; font-size:14px; }
     .count { font-size:96px; font-weight:800; color:var(--highlight); line-height:1; margin:12px 0; }
     a.btn { display:block; text-decoration:none; text-align:center; background:var(--surface); color:var(--text); border-radius:16px; padding:15px; margin-top:12px; font-weight:700; }
+    /* Per-game look (look.js): display font, shapes, art images, credits. */
+    :root { --display:-apple-system, system-ui, sans-serif; --radius:16px; --card-radius:14px; }
+    h1, h2, button, .count, a.btn { font-family:var(--display); }
+    button, input, a.btn { border-radius:var(--radius); }
+    ul.list li { border-radius:var(--card-radius); }
+    body.shape-pill { --radius:999px; --card-radius:24px; }
+    body.shape-square { --radius:3px; --card-radius:3px; }
+    body.shape-sticker button, body.shape-sticker ul.list li, body.shape-sticker a.btn { border:3px solid var(--text); box-shadow:4px 4px 0 var(--text); }
+    body.shape-sticker button:active { transform:translate(3px,3px); box-shadow:1px 1px 0 var(--text); }
+    .big img.art { width:84px; height:84px; vertical-align:middle; }
+    .credits { font-size:12px; color:var(--muted); margin-top:20px; }
   </style>
 </head>
 <body>

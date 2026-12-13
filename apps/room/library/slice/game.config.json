@@ -5,7 +5,9 @@
     "palette": "Colors: background, surface (cards/HUD), text, muted, accent (buttons), highlight (score), danger (warnings), plus game colors",
     "cast": "Emoji for everything on screen",
     "copy": "Every piece of on-screen text; keep {placeholders}",
-    "tuning": "Numbers that change how it feels (clamped to safe ranges)"
+    "tuning": "Numbers that change how it feels (clamped to safe ranges)",
+    "look": "How it looks (chosen per re-theme): font (display font name from the allowed list, or \"system\"), shape (rounded|pill|square|sticker), background (solid|gradient|dots|stripes|stars|drift), drift (emoji that floats in a \"drift\" background, or \"\"), particles (burst|confetti|sparkle|hearts|smoke), hud (bar|bubble|ribbon), artStyle (image style for the characters: system|fluent-emoji-flat|noto|twemoji|emojione|fxemoji|game-icons|pixelarticons)",
+    "art": "Filled in by the platform (fetched images, font, credits); never edit"
   },
   "title": "Fruit Frenzy",
   "tagline": "Swipe to slice. Bombs are not fruit.",
@@ -18,6 +20,15 @@
     "highlight": "#ffc145",
     "danger": "#ff3b30",
     "blade": "#ffffff"
+  },
+  "look": {
+    "shape": "rounded",
+    "background": "gradient",
+    "particles": "burst",
+    "hud": "ribbon",
+    "drift": "",
+    "artStyle": "emojione",
+    "font": "Bangers"
   },
   "cast": {
     "player": "🔪",
@@ -74,5 +85,6 @@
     "bombChance": 0.18,
     "bombPenalty": 30,
     "itemSize": 62
-  }
+  },
+  "art": {}
 }

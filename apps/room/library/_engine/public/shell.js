@@ -1,6 +1,7 @@
 // Game Night arcade shell: join, lobby, round intros, the canvas loop + HUD, results.
 // The mini-game itself is ./game.js; all wording/colors/emoji come from /config.json.
 import game from "./game.js";
+import { createLook } from "./look.js";
 
 const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -23,6 +24,7 @@ const tuning = config.tuning ?? {};
 document.title = `${config.title} · Game Night`;
 for (const [name, value] of Object.entries(config.palette ?? {})) document.documentElement.style.setProperty(`--${name}`, value);
 const color = (name, dflt) => config.palette?.[name] ?? dflt;
+const look = createLook(config);
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const fill = (s, vars) => String(s ?? "").replace(/\{(\w+)\}/g, (m, key) => (key in vars ? vars[key] : m));
@@ -63,10 +65,10 @@ function showCard(html) {
 
 function renderJoin() {
   showCard(`
-    <div class="big">${esc(cast.player ?? "🎮")}</div>
+    <div class="big">${look.html(cast.player ?? "🎮", esc)}</div>
     <h1>${esc(config.title)}</h1>
     <p class="muted">${esc(config.tagline)}</p>
-    <form id="join"><p><input id="name" maxlength="20" autocomplete="nickname" placeholder="${esc(copy.namePlaceholder ?? "Your name")}" /></p><button>${esc(copy.join ?? "Join")}</button></form>`);
+    <form id="join"><p><input id="name" maxlength="20" autocomplete="nickname" placeholder="${esc(copy.namePlaceholder ?? "Your name")}" /></p><button>${esc(copy.join ?? "Join")}</button></form>${look.creditsHtml(esc)}`);
   const input = document.getElementById("name");
   input.value = store.get("gn:name") ?? "";
   document.getElementById("join").onsubmit = (e) => {
@@ -105,16 +107,17 @@ function render() {
   let html = "";
   if (state.phase === "lobby") {
     html = `
-      <div class="big">${esc(cast.player ?? "🎮")}</div>
+      <div class="big">${look.html(cast.player ?? "🎮", esc)}</div>
       <h1>${esc(config.title)}</h1>
       <p class="muted">${esc(config.tagline)}</p>
       <p>${esc(copy.howTo ?? "")}</p>
       ${playerList()}
-      ${isHost() ? `<button id="start">${esc(solo ? copy.startSolo ?? copy.start ?? "Start" : copy.start ?? "Start")}</button>${solo ? `<p class="pill">${esc(copy.inviteHint ?? "Friends can join from the same link.")}</p>` : ""}` : `<p class="muted">${esc(copy.waiting ?? "Waiting for the host to start…")}</p>`}`;
+      ${isHost() ? `<button id="start">${esc(solo ? copy.startSolo ?? copy.start ?? "Start" : copy.start ?? "Start")}</button>${solo ? `<p class="pill">${esc(copy.inviteHint ?? "Friends can join from the same link.")}</p>` : ""}` : `<p class="muted">${esc(copy.waiting ?? "Waiting for the host to start…")}</p>`}
+      ${look.creditsHtml(esc)}`;
   } else if (state.phase === "intro") {
     html = `
       <p class="muted">${esc(fill(copy.roundIntro ?? "Round {n} of {total}", vars))}</p>
-      <div class="big">${esc(cast.player ?? "🎮")}</div>
+      <div class="big">${look.html(cast.player ?? "🎮", esc)}</div>
       <p>${esc(copy.howTo ?? "")}</p>
       <div class="count" id="count"></div>
       ${me()?.playing ? "" : `<p class="muted">${esc(copy.lateJoin ?? "You'll jump in next round!")}</p>`}`;
@@ -214,18 +217,12 @@ function startPlay() {
       socket.emit("done", { round: p.round, value: p.score });
     },
     timeLeft: () => Math.max(0, state.msLeft - (performance.now() - stateAt)) / 1000,
+    look,
     emoji(ch, x, y, size, rot = 0) {
-      g.save();
-      g.translate(x, y);
-      if (rot) g.rotate(rot);
-      g.font = `${size}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-      g.textAlign = "center";
-      g.textBaseline = "middle";
-      g.fillText(ch, 0, size * 0.06);
-      g.restore();
+      look.drawEmoji(g, ch, x, y, size, rot);
     },
     text(str, x, y, size, col = color("text", "#fff"), align = "center", weight = 800) {
-      g.font = `${weight} ${size}px -apple-system, system-ui, sans-serif`;
+      g.font = `${weight} ${size}px ${look.font}`;
       g.fillStyle = col;
       g.textAlign = align;
       g.textBaseline = "middle";
@@ -253,8 +250,7 @@ function startPlay() {
     const dt = p.prev ? Math.min(0.05, (t - p.prev) / 1000) : 0;
     p.prev = t;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.fillStyle = color("background", "#101820");
-    g.fillRect(0, 0, W, H);
+    look.drawBackground(g, t / 1000, W, H);
     if (!p.doneSent && api.timeLeft() > 0) p.inst.update(dt, t / 1000);
     p.inst.draw(t / 1000);
     hud(api);
@@ -276,21 +272,54 @@ function stopPlay() {
   if (!play.doneSent && play.score !== play.sent) socket.emit("score", { round: play.round, value: play.score });
   play.inst.end?.();
   play = null;
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  g.clearRect(0, 0, canvas.width, canvas.height);
+  idleLoop();
 }
 
+/** Between rounds and in the lobby the themed background keeps moving behind the screens. */
+let idleRaf = 0;
+function idleLoop() {
+  cancelAnimationFrame(idleRaf);
+  const step = (t) => {
+    if (play) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    look.drawBackground(g, t / 1000, W, H);
+    idleRaf = requestAnimationFrame(step);
+  };
+  idleRaf = requestAnimationFrame(step);
+}
+idleLoop();
+
 function hud(api) {
-  const top = Math.max(8, parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sat")) || 8);
-  g.fillStyle = color("surface", "#1b2733");
-  g.globalAlpha = 0.85;
-  g.fillRect(0, 0, W, HUD_H + top - 8);
-  g.globalAlpha = 1;
+  const top = 8;
   const y = top + 22;
-  api.text(String(play.score), 16, y, 28, color("highlight", "#ffc145"), "left");
   const left = Math.ceil(api.timeLeft());
-  api.text(play.doneSent ? copy.finished ?? "Done!" : `${left}s`, W - 16, y, 24, left <= 5 ? color("danger", "#ff3b30") : color("text", "#fff"), "right");
-  api.text(fill(copy.roundShort ?? "R{n}/{total}", { n: state.round, total: state.rounds }), W / 2, y - 8, 13, color("muted", "#9aa8b5"), "center", 600);
+  const timeText = play.doneSent ? copy.finished ?? "Done!" : `${left}s`;
+  const timeColor = left <= 5 ? color("danger", "#ff3b30") : color("text", "#fff");
+  if (look.hud === "bubble") {
+    // Two floating pills, no bar.
+    pill(12, top + 4, 96, 40, color("surface", "#1b2733"));
+    api.text(String(play.score), 60, y + 2, 24, color("highlight", "#ffc145"));
+    pill(W - 92, top + 4, 80, 40, color("surface", "#1b2733"));
+    api.text(timeText, W - 52, y + 2, 20, timeColor);
+  } else if (look.hud === "ribbon") {
+    // An accent band with notched ends.
+    g.fillStyle = color("accent", "#ff5a5f");
+    g.beginPath();
+    g.moveTo(0, 0); g.lineTo(W, 0); g.lineTo(W - 14, HUD_H / 2); g.lineTo(W, HUD_H); g.lineTo(0, HUD_H); g.lineTo(14, HUD_H / 2);
+    g.closePath();
+    g.fill();
+    api.text(String(play.score), 28, y, 28, "#fff", "left");
+    api.text(timeText, W - 28, y, 24, "#fff", "right");
+  } else {
+    g.fillStyle = color("surface", "#1b2733");
+    g.globalAlpha = 0.85;
+    g.fillRect(0, 0, W, HUD_H);
+    g.globalAlpha = 1;
+    api.text(String(play.score), 16, y, 28, color("highlight", "#ffc145"), "left");
+    api.text(timeText, W - 16, y, 24, timeColor, "right");
+  }
+  const onBand = look.hud === "ribbon" ? "#fff" : null;
+  api.text(fill(copy.roundShort ?? "R{n}/{total}", { n: state.round, total: state.rounds }), W / 2, y - 8, 13, onBand ?? color("muted", "#9aa8b5"), "center", 600);
   // Live mini-leaderboard with 2+ players: top 3 plus you.
   const others = state.players.filter((p) => p.playing);
   if (others.length > 1) {
@@ -298,8 +327,17 @@ function hud(api) {
     const shown = rows.slice(0, 3);
     if (!shown.some((r) => r.me)) shown.push(rows.find((r) => r.me));
     const line = shown.filter(Boolean).map((r) => `${rows.indexOf(r) + 1}. ${r.name.slice(0, 8)} ${r.score}`).join("  ·  ");
-    api.text(line, W / 2, y + 22, 13, color("text", "#fff"), "center", 600);
+    api.text(line, W / 2, y + 22, 13, onBand ?? color("text", "#fff"), "center", 600);
   } else {
-    api.text(config.title, W / 2, y + 10, 15, color("text", "#fff"), "center", 700);
+    api.text(config.title, W / 2, y + 10, 15, onBand ?? color("text", "#fff"), "center", 700);
   }
+}
+
+function pill(x, y, w, h, fillColor) {
+  g.fillStyle = fillColor;
+  g.globalAlpha = 0.9;
+  g.beginPath();
+  g.roundRect ? g.roundRect(x, y, w, h, h / 2) : g.rect(x, y, w, h);
+  g.fill();
+  g.globalAlpha = 1;
 }

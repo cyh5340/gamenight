@@ -6,7 +6,9 @@
     "cast": "Emoji for everything on screen",
     "copy": "Every piece of on-screen text; keep {placeholders}",
     "words": "Things to draw: short, concrete, easy to sketch, fitting the theme (at least 12)",
-    "tuning": "Numbers that change how it feels (clamped to safe ranges)"
+    "tuning": "Numbers that change how it feels (clamped to safe ranges)",
+    "look": "How it looks (chosen per re-theme): font (display font name from the allowed list, or \"system\"), shape (rounded|pill|square|sticker), background (solid|gradient|dots|stripes|stars|drift), drift (emoji that floats in a \"drift\" background, or \"\"), particles (burst|confetti|sparkle|hearts|smoke), hud (bar|bubble|ribbon), artStyle (image style for the characters: system|fluent-emoji-flat|noto|twemoji|emojione|fxemoji|game-icons|pixelarticons)",
+    "art": "Filled in by the platform (fetched images, font, credits); never edit"
   },
   "title": "Doodle Dash",
   "tagline": "One draws, everyone guesses. Fast fingers win.",
@@ -24,6 +26,15 @@
     "ink3": "#1d70a2",
     "ink4": "#2a9d8f",
     "ink5": "#f5b700"
+  },
+  "look": {
+    "shape": "sticker",
+    "background": "dots",
+    "particles": "confetti",
+    "hud": "bar",
+    "drift": "",
+    "artStyle": "fluent-emoji-flat",
+    "font": "Permanent Marker"
   },
   "cast": {
     "player": "🖍️",
@@ -90,5 +101,6 @@
     "revealSeconds": 5,
     "maxGuessPoints": 100,
     "drawerPointsPerGuess": 40
-  }
+  },
+  "art": {}
 }

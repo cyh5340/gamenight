@@ -10,6 +10,7 @@ import { applyCredit, balance, centsToMc, creditCheck, creditsPageUrl, ensureCre
 import { gameBuilder, type BuiltGame } from "./agents/luxor-agent";
 import { customizeConfig, designGame, planGame } from "./agents/linq-agent";
 import { searchOpenSourceGames } from "./online";
+import { fetchGameAssets } from "./assets";
 import { getTemplate, listTemplates, markTemplateFailed, markTemplateUsed, mergeConfig, saveTemplate } from "./library";
 import { estimateBuildMs, formatEta } from "./eta";
 import { formatWhen } from "./when";
@@ -199,11 +200,15 @@ async function generateAndShare(game: GameRow, opts: ShareOptions = {}): Promise
     if (template && builder.deployTemplate) {
       try {
         const custom = await customizeConfig({ defaultConfig: template.default_config, plan, idea: game.theme });
-        const merged = mergeConfig(JSON.parse(template.default_config), safeJson(custom.configJson)) as { title?: string; tagline?: string };
+        const merged = mergeConfig(JSON.parse(template.default_config), safeJson(custom.configJson)) as GameConfig;
         title = merged.title ?? title;
         tagline = merged.tagline ?? tagline;
         db().prepare("UPDATE games SET title = ?, design_tokens = COALESCE(design_tokens, 0) + ? WHERE id = ?").run(title, custom.tokens ?? 0, game.id);
-        built = await builder.deployTemplate(template, JSON.stringify(merged, null, 2), ctx, log);
+        // This game's art and font, downloaded now, only for it (failures stay emoji / system font).
+        const assets = await fetchGameAssets({ artStyle: merged.look?.artStyle, font: merged.look?.font, queries: custom.artQueries ?? [], tint: merged.palette?.accent });
+        merged.art = assets.art;
+        log("assets", `${Object.keys(assets.art.images ?? {}).length} images${assets.art.fontFamily ? `, font ${assets.art.fontFamily}` : ""}`);
+        built = await builder.deployTemplate(template, JSON.stringify(merged, null, 2), ctx, log, assets.files);
         markTemplateUsed(template.id);
       } catch (e) {
         if (stopped()) return;
@@ -278,6 +283,8 @@ async function generateAndShare(game: GameRow, opts: ShareOptions = {}): Promise
 }
 
 class LimitError extends Error {}
+
+type GameConfig = { title?: string; tagline?: string; palette?: { accent?: string }; look?: { artStyle?: string; font?: string }; art?: unknown };
 
 function safeJson(text: string): never | Parameters<typeof mergeConfig>[1] {
   try {

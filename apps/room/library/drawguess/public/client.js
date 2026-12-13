@@ -1,4 +1,6 @@
 // Draw-and-guess client: HTML for lobby/reveal/results, a canvas for drawing and guessing.
+import { createLook } from "./look.js";
+
 const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
@@ -19,6 +21,7 @@ const cast = config.cast ?? {};
 document.title = `${config.title} · Game Night`;
 for (const [name, value] of Object.entries(config.palette ?? {})) document.documentElement.style.setProperty(`--${name}`, value);
 const color = (name, dflt) => config.palette?.[name] ?? dflt;
+const look = createLook(config);
 const INKS = [1, 2, 3, 4, 5].map((i, n) => color(`ink${i}`, ["#222", "#d62828", "#1d70a2", "#2a9d8f", "#f5b700"][n]));
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -57,10 +60,10 @@ function showCard(html) {
 
 function renderJoin() {
   showCard(`
-    <div class="big">${esc(cast.player ?? "🖍️")}</div>
+    <div class="big">${look.html(cast.player ?? "🖍️", esc)}</div>
     <h1>${esc(config.title)}</h1>
     <p class="muted">${esc(config.tagline)}</p>
-    <form id="join"><p><input id="name" maxlength="20" autocomplete="nickname" placeholder="${esc(copy.namePlaceholder ?? "Your name")}" /></p><button>${esc(copy.join ?? "Join")}</button></form>`);
+    <form id="join"><p><input id="name" maxlength="20" autocomplete="nickname" placeholder="${esc(copy.namePlaceholder ?? "Your name")}" /></p><button>${esc(copy.join ?? "Join")}</button></form>${look.creditsHtml(esc)}`);
   const input = document.getElementById("name");
   input.value = store.get("gn:name") ?? "";
   document.getElementById("join").onsubmit = (e) => {
@@ -88,18 +91,19 @@ function render() {
   const connected = state.players.filter((p) => p.connected);
   if (state.phase === "lobby") {
     html = `
-      <div class="big">${esc(cast.player ?? "🖍️")}</div>
+      <div class="big">${look.html(cast.player ?? "🖍️", esc)}</div>
       <h1>${esc(config.title)}</h1>
       <p class="muted">${esc(config.tagline)}</p>
       <p>${esc(copy.howTo)}</p>
       <ul class="list">${connected.map((p) => `<li class="${p.id === state.you ? "me" : ""}"><span>${p.id === state.hostId ? "👑 " : ""}${esc(p.name)}</span>${isHost() && p.id !== state.you ? `<button class="x ghost" data-kick="${esc(p.id)}">${esc(copy.remove ?? "Remove")}</button>` : ""}</li>`).join("")}</ul>
-      ${connected.length < 2 ? `<p class="muted">${esc(copy.needMore)}</p>` : isHost() ? `<button id="start">${esc(copy.start ?? "Start")}</button>` : `<p class="muted">${esc(copy.waiting)}</p>`}`;
+      ${connected.length < 2 ? `<p class="muted">${esc(copy.needMore)}</p>` : isHost() ? `<button id="start">${esc(copy.start ?? "Start")}</button>` : `<p class="muted">${esc(copy.waiting)}</p>`}
+      ${look.creditsHtml(esc)}`;
   } else if (state.phase === "reveal" && state.lastReveal) {
     const r = state.lastReveal;
     html = `
       <p class="muted">${esc(fill(copy.turnOf, { n: state.turn, total: state.turns }))}</p>
       <h1>${esc(fill(copy.reveal ?? "It was: {word}", { word: r.word }))}</h1>
-      <p>${esc(cast.drawer ?? "🎨")} ${esc(nameOf(r.drawerId))}</p>
+      <p>${look.html(cast.drawer ?? "🎨", esc)} ${esc(nameOf(r.drawerId))}</p>
       ${r.results.some((x) => x.correct) ? "" : `<p>${esc(copy.nobody)}</p>`}
       <ul class="list">${r.results.map((x) => `<li><span>${esc(x.correct ? cast.correct ?? "✅" : cast.wrong ?? "❌")} ${esc(x.name)}</span><span class="pill">${x.correct ? `${(x.ms / 1000).toFixed(1)}s` : esc(copy.missedIt)}</span></li>`).join("")}</ul>
       <h2>${esc(copy.totals ?? "Scores")}</h2>${scoreList()}
@@ -232,12 +236,24 @@ function stopBoard() {
   canvas.removeEventListener("pointermove", onMove);
   canvas.removeEventListener("pointerup", onUp);
   canvas.removeEventListener("pointercancel", onUp);
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  g.clearRect(0, 0, canvas.width, canvas.height);
+  idleLoop();
+}
+
+/** Lobby/reveal/results: the themed background keeps moving behind the screens. */
+let idleRaf = 0;
+function idleLoop() {
+  cancelAnimationFrame(idleRaf);
+  const step = (t) => {
+    if (running) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    look.drawBackground(g, t / 1000, W, H);
+    idleRaf = requestAnimationFrame(step);
+  };
+  idleRaf = requestAnimationFrame(step);
 }
 
 function text(str, x, y, size, col = color("text", "#222"), align = "center", weight = 800) {
-  g.font = `${weight} ${size}px -apple-system, system-ui, sans-serif`;
+  g.font = `${weight} ${size}px ${look.font}`;
   g.fillStyle = col;
   g.textAlign = align;
   g.textBaseline = "middle";
@@ -259,8 +275,7 @@ function drawStroke(s, L) {
 function frame() {
   if (!running) return;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.fillStyle = color("background", "#fff7e8");
-  g.fillRect(0, 0, W, H);
+  look.drawBackground(g, performance.now() / 1000, W, H);
   const L = layout();
   const drawing = state.you === state.drawerId;
   const left = Math.max(0, Math.ceil((state.msLeft - (performance.now() - stateAt)) / 1000));
@@ -320,3 +335,5 @@ function frame() {
   if (done.length) text(`✋ ${done.join(" · ")}`, W / 2, L.y + L.size - 14, 12, color("muted", "#7a6650"), "center", 600);
   requestAnimationFrame(frame);
 }
+
+idleLoop();
