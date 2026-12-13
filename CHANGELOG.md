@@ -1,5 +1,12 @@
 # Changelog
 
+## Instant reply + build ETA (2026-12-12)
+
+- `/play` gets an immediate reply before any AI work ("Got it! … ready in about N min"), measured at 0.6s locally (it used to wait for the 30–55s design step). The "ready" message now carries the title and tagline, so a game is still 3 messages.
+- The ETA is the median of the last 10 successful builds (`build_started_at` → `ready_at`), clamped to 2–12 min and rounded up. It defaults to 4 min (measured live builds: 3.2–4.4 min). The `/g/:slug` progress page shows the time remaining.
+- Scheduled game nights announce the build with the same ETA.
+- Fixed: blank `.env` values (e.g. `INTERNAL_URL=`) overrode defaults (`??` → `||`); local `pnpm dev` ignores the deployed `PUBLIC_URL` and uses the local builder unless `DEV_GAME_BUILDER=luxor`.
+
 ## Multiplayer acceptance gate (2026-12-12)
 
 - The build contract now pins a presence protocol: `hello` with an ack, and `state` to every socket with a `players` list of everyone seated, plus `you` and `hostId`.

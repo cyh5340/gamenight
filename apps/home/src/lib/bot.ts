@@ -21,7 +21,7 @@ import { createSqliteState } from "./state-sqlite";
 import { formatWhen, parseWhen } from "./when";
 
 export const bot = new Chat({
-  userName: process.env.BOT_USERNAME ?? "gamenight",
+  userName: process.env.BOT_USERNAME || "gamenight",
   adapters: {
     linq: createLinqAdapter({
       apiKey: config.linq.apiKey,

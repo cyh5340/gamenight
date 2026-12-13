@@ -10,7 +10,8 @@ import { notFound } from "next/navigation";
 import type { GameSummary } from "@gamenight/shared";
 import { config } from "@/lib/config";
 import { db } from "@/lib/db";
-import { displayTitle, getGameBySlug, getGroup, leaderboard } from "@/lib/games";
+import { formatEta } from "@/lib/eta";
+import { buildEta, displayTitle, getGameBySlug, getGroup, leaderboard } from "@/lib/games";
 import { formatWhen } from "@/lib/when";
 
 export const dynamic = "force-dynamic";
@@ -74,12 +75,13 @@ export default async function GamePage({ params }: Props) {
   }
 
   if (game.status === "designing" || game.status === "building") {
+    const left = Math.max(30_000, (game.build_started_at ?? Date.now()) + buildEta() - Date.now());
     return (
       <main style={{ textAlign: "center" }}>
         <meta httpEquiv="refresh" content="5" />
         <div className="hero">🧑‍🍳</div>
         <h1>{game.status === "designing" ? "Inventing your game…" : `Building ${title}…`}</h1>
-        <p className="muted">This page turns into the game as soon as it's ready. Usually a few minutes.</p>
+        <p className="muted">Ready in {formatEta(left)}. This page turns into the game as soon as it's ready.</p>
       </main>
     );
   }

@@ -122,7 +122,7 @@ export function db(): DatabaseSync {
   const g = globalThis as GlobalWithDb;
   if (!g.__gamenightDb) {
     mkdirSync(config.dataDir, { recursive: true });
-    const file = process.env.DATABASE_FILE ?? join(config.dataDir, "gamenight.sqlite");
+    const file = process.env.DATABASE_FILE || join(config.dataDir, "gamenight.sqlite");
     const conn = new DatabaseSync(file);
     conn.exec(SCHEMA);
     migrate(conn);
@@ -145,6 +145,9 @@ function migrate(conn: DatabaseSync): void {
   const cols = new Set((conn.prepare("PRAGMA table_info(games)").all() as { name: string }[]).map((c) => c.name));
   if (!cols.has("title")) conn.exec("ALTER TABLE games ADD COLUMN title TEXT");
   if (!cols.has("spec_json")) conn.exec("ALTER TABLE games ADD COLUMN spec_json TEXT");
+  // Build timing, for "ready in about N min" estimates.
+  if (!cols.has("build_started_at")) conn.exec("ALTER TABLE games ADD COLUMN build_started_at INTEGER");
+  if (!cols.has("ready_at")) conn.exec("ALTER TABLE games ADD COLUMN ready_at INTEGER");
 }
 
 export function tx<T>(fn: () => T): T {
@@ -194,6 +197,8 @@ export interface GameRow {
   /** Title chosen by the Linq agent for a generated game. */
   title: string | null;
   spec_json: string | null;
+  build_started_at: number | null;
+  ready_at: number | null;
   scheduled_for: number | null;
   rsvp_message_id: string | null;
   room_secret_hash: string | null;

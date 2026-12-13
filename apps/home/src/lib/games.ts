@@ -7,6 +7,7 @@ import { db, memberHash, tx, utcDay, type GameRow, type GroupRow } from "./db";
 import { sendText, sendTextAndLink } from "./messenger";
 import { gameBuilder } from "./agents/luxor-agent";
 import { designGame } from "./agents/linq-agent";
+import { estimateBuildMs, formatEta } from "./eta";
 import { formatWhen } from "./when";
 
 const BUILD_STALE_MS = 30 * 60_000;
@@ -104,6 +105,14 @@ function recentTitles(chatId: string): string[] {
   ).map((r) => r.title);
 }
 
+/** Estimated design + build time, from the last 10 successful builds. */
+export function buildEta(): number {
+  const rows = db()
+    .prepare("SELECT ready_at - build_started_at AS ms FROM games WHERE ready_at IS NOT NULL AND build_started_at IS NOT NULL ORDER BY ready_at DESC LIMIT 10")
+    .all() as { ms: number }[];
+  return estimateBuildMs(rows.map((r) => r.ms));
+}
+
 function groupSize(chatId: string): number {
   return (db().prepare("SELECT COUNT(*) AS n FROM members WHERE group_id = ?").get(chatId) as { n: number }).n;
 }
@@ -122,7 +131,7 @@ async function generateAndShare(game: GameRow, opts: { rsvps?: number } = {}): P
 
   try {
     // 1. Linq agent decides the game.
-    db().prepare("UPDATE games SET status = 'designing', started_at = ? WHERE id = ?").run(Date.now(), game.id);
+    db().prepare("UPDATE games SET status = 'designing', started_at = ?, build_started_at = COALESCE(build_started_at, ?) WHERE id = ?").run(Date.now(), Date.now(), game.id);
     const spec = await designGame({
       idea: game.theme,
       groupSize: groupSize(chatId),
@@ -130,7 +139,6 @@ async function generateAndShare(game: GameRow, opts: { rsvps?: number } = {}): P
       localTime: localTime(Date.now()),
     });
     db().prepare("UPDATE games SET title = ?, spec_json = ? WHERE id = ?").run(spec.title, JSON.stringify(spec), game.id);
-    await sendText(chatId, `🧑‍🍳 Cooking up a custom game: "${spec.title}". ${spec.tagline} Link in a few minutes!`);
 
     // 2. Luxor agent builds, tests and deploys it.
     setStatus("building");
@@ -144,12 +152,12 @@ async function generateAndShare(game: GameRow, opts: { rsvps?: number } = {}): P
       (stage, detail) => console.log(`[games] ${game.id} ${stage}${detail ? `: ${detail}` : ""}`),
     );
     db()
-      .prepare("UPDATE games SET status = 'live', provider = ?, provider_ref = ?, room_url = ?, started_at = ? WHERE id = ?")
-      .run(built.provider, built.ref, built.url, Date.now(), game.id);
+      .prepare("UPDATE games SET status = 'live', provider = ?, provider_ref = ?, room_url = ?, started_at = ?, ready_at = ? WHERE id = ?")
+      .run(built.provider, built.ref, built.url, Date.now(), Date.now(), game.id);
 
     // 3. Back to the chat with the stable link (never the raw preview URL).
     const crowd = (opts.rsvps ?? 0) >= 2 ? ` ${opts.rsvps} of you said you're in.` : "";
-    await sendTextAndLink(chatId, `🎮 ${spec.title} is ready!${crowd} Tap to join 👇`, gameLink(game.slug), `start:${game.id}`);
+    await sendTextAndLink(chatId, `🎮 ${spec.title} is ready! ${spec.tagline}${crowd} Tap to join 👇`, gameLink(game.slug), `start:${game.id}`);
   } catch (e) {
     console.error(`[games] generation failed for ${game.id}`, e);
     db().prepare("UPDATE games SET status = 'failed', error = ? WHERE id = ?").run(String((e as Error).message).slice(0, 1000), game.id);
@@ -171,6 +179,9 @@ export async function startGameNow(chatId: string, idea: string | null): Promise
   const scheduled = scheduledGame(chatId);
   if (scheduled) db().prepare("UPDATE games SET status = 'designing', theme = COALESCE(?, theme) WHERE id = ?").run(idea, scheduled.id);
   const game = scheduled ? getGame(scheduled.id)! : insertGame(chatId, idea, "designing", null);
+  db().prepare("UPDATE games SET build_started_at = ? WHERE id = ?").run(Date.now(), game.id);
+  // Reply right away, before any AI work, with an honest time estimate.
+  await sendText(chatId, `🎄 Got it! Inventing a brand-new game${idea ? " for that" : " for you"}. It'll be ready in ${formatEta(buildEta())}; I'll text the link here.`);
   void generateAndShare(game);
 }
 
@@ -222,6 +233,8 @@ export async function launchScheduled(game: GameRow): Promise<void> {
     db().prepare("UPDATE games SET status = 'canceled' WHERE id = ?").run(game.id);
     return;
   }
+  db().prepare("UPDATE games SET build_started_at = ? WHERE id = ?").run(Date.now(), game.id);
+  await sendText(game.group_id, `🎄 It's game night! Building you a fresh game now, ready in ${formatEta(buildEta())}.`);
   void generateAndShare(getGame(game.id)!, { rsvps: rsvpCount(game.id) });
 }
 

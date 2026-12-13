@@ -23,18 +23,20 @@ function lanIp(): string {
 
 const ip = lanIp();
 const port = Number(process.env.PORT ?? 3000);
-const publicUrl = process.env.PUBLIC_URL ?? `http://${ip}:${port}`;
-const fake = process.env.FAKE_CHAT ?? (process.env.LINQ_API_KEY ? "0" : "1");
+// .env's PUBLIC_URL is the deployed cloud URL (written by deploy:home); local dev uses the LAN.
+const publicUrl = process.env.DEV_PUBLIC_URL || `http://${ip}:${port}`;
+const fake = process.env.FAKE_CHAT || (process.env.LINQ_API_KEY ? "0" : "1");
 
 const env = {
   ...process.env,
   PORT: String(port),
   PUBLIC_URL: publicUrl,
-  INTERNAL_URL: process.env.INTERNAL_URL ?? `http://127.0.0.1:${port}`,
-  ROOM_PUBLIC_HOST: process.env.ROOM_PUBLIC_HOST ?? ip,
-  ROOM_PROVIDER: process.env.ROOM_PROVIDER ?? "local",
+  INTERNAL_URL: `http://127.0.0.1:${port}`,
+  ROOM_PUBLIC_HOST: process.env.ROOM_PUBLIC_HOST || ip,
+  // Local dev never builds on Luxor unless asked (DEV_GAME_BUILDER=luxor).
+  GAME_BUILDER: process.env.DEV_GAME_BUILDER || "local",
   FAKE_CHAT: fake,
-  HASH_SECRET: process.env.HASH_SECRET ?? "dev-hash-secret",
+  HASH_SECRET: process.env.HASH_SECRET || "dev-hash-secret",
 };
 
 const child = spawn("pnpm", ["--filter", "@gamenight/home", "exec", "next", "dev", "-H", "0.0.0.0", "-p", String(port)], {

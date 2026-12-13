@@ -20,27 +20,27 @@ function required(name: string): string {
 
 export const config = {
   /** Public base URL of the home server, e.g. the Luxor preview URL or http://192.168.1.5:3000. */
-  publicUrl: (env.PUBLIC_URL ?? "http://localhost:3000").replace(/\/$/, ""),
+  publicUrl: (env.PUBLIC_URL || "http://localhost:3000").replace(/\/$/, ""),
   /** URL rooms use to reach the home server (may differ from publicUrl locally). */
-  internalUrl: (env.INTERNAL_URL ?? env.PUBLIC_URL ?? "http://127.0.0.1:3000").replace(/\/$/, ""),
-  dataDir: env.DATA_DIR ?? join(homedir(), "gamenight-data"),
+  internalUrl: (env.INTERNAL_URL || env.PUBLIC_URL || "http://127.0.0.1:3000").replace(/\/$/, ""),
+  dataDir: env.DATA_DIR || join(homedir(), "gamenight-data"),
   linq: {
     apiKey: FAKE_CHAT ? "fake-chat-key" : (env.LINQ_API_KEY ?? ""),
     webhookSecret: FAKE_CHAT ? DEV_WEBHOOK_SECRET : (env.LINQ_WEBHOOK_SECRET ?? ""),
     /** Fake mode points the real SDK at our own /dev/linq stand-in. */
     baseURL: FAKE_CHAT
-      ? `${(env.INTERNAL_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "")}/dev/linq/api/partner`
+      ? `${(env.INTERNAL_URL || "http://127.0.0.1:3000").replace(/\/$/, "")}/dev/linq/api/partner`
       : env.LINQ_BASE_URL || undefined,
   },
-  roomProvider: (env.ROOM_PROVIDER ?? "local") as "local" | "luxor",
+  roomProvider: (env.ROOM_PROVIDER || "local") as "local" | "luxor",
   /** Rooms clean themselves up after this long, no matter what. */
-  roomMaxDurationMs: Number(env.ROOM_MAX_DURATION_MS ?? 4 * 60 * 60 * 1000),
+  roomMaxDurationMs: Number(env.ROOM_MAX_DURATION_MS || 4 * 60 * 60 * 1000),
   adminToken: env.ADMIN_TOKEN ?? "",
   /** Pepper for hashing member handles so raw identifiers are never stored. */
   hashSecret: env.HASH_SECRET ?? (FAKE_CHAT ? "dev-hash-secret" : ""),
-  defaultTimeZone: env.DEFAULT_TZ ?? "America/Los_Angeles",
-  nudgeAfterDays: Number(env.NUDGE_AFTER_DAYS ?? 5),
-  nudgeEveryDays: Number(env.NUDGE_EVERY_DAYS ?? 7),
+  defaultTimeZone: env.DEFAULT_TZ || "America/Los_Angeles",
+  nudgeAfterDays: Number(env.NUDGE_AFTER_DAYS || 5),
+  nudgeEveryDays: Number(env.NUDGE_EVERY_DAYS || 7),
 };
 
 export function requireHashSecret(): string {

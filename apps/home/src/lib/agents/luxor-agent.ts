@@ -66,7 +66,7 @@ class LocalGameBuilder implements GameBuilder {
 // ---- Luxor -------------------------------------------------------------------------------
 
 // Codex has no spend cap flag; the wall-clock timeout is the cost backstop.
-const BUILD_TIMEOUT_MS = Number(process.env.BUILD_TIMEOUT_MS ?? 12 * 60_000);
+const BUILD_TIMEOUT_MS = Number(process.env.BUILD_TIMEOUT_MS || 12 * 60_000);
 /** Empty = Codex's default model. */
 const BUILD_MODEL = process.env.BUILD_MODEL ?? "";
 

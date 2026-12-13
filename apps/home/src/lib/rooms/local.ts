@@ -36,7 +36,7 @@ export class LocalRoomProvider implements RoomProvider {
 
   async create(input: CreateRoomInput): Promise<RoomHandle> {
     const port = await freePort(8100);
-    const host = process.env.ROOM_PUBLIC_HOST ?? lanAddress();
+    const host = process.env.ROOM_PUBLIC_HOST || lanAddress();
     const child = spawn("pnpm", ["exec", "tsx", "server/index.ts"], {
       cwd: ROOM_DIR,
       env: {
