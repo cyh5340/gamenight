@@ -113,7 +113,7 @@ class LuxorGameBuilder implements GameBuilder {
       if (!prep.ok) throw new Error(`prep failed: ${prep.out.slice(-500)}`);
       await session.writeFile(
         `${GAME_DIR}/BUILD_PROMPT.md`,
-        `# Build this game: ${spec.title}\n\n${spec.buildPrompt}\n\nTheme: ${spec.theme ?? "(none)"}\nTarget length: about ${spec.estMinutes} minutes.\n\nFollow CONTRACT.md exactly. Done = \`npm run selftest\` passes.\n`,
+        `# Build this game: ${spec.title}\n\nStyle: ${spec.style.toUpperCase()} (see the ${spec.style.toUpperCase()} notes in CONTRACT.md)\n\n${spec.buildPrompt}\n\nTheme: ${spec.theme ?? "(none)"}\nTarget length: about ${spec.estMinutes} minutes.\n\nFollow CONTRACT.md exactly. Done = \`npm run selftest\` passes.\n`,
       );
 
       // The VM is the sandbox, so Codex's own sandbox/approvals are bypassed (as its docs intend

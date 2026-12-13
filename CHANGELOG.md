@@ -1,5 +1,12 @@
 # Changelog
 
+## Arcade games (2026-12-13)
+
+- Generated games were text-only because the build rules banned "twitch/physics/60fps" games and the designer only described social games. Compared with teammate jk118's `main` (single-file canvas games, single-player), that rule was too broad. Visual games are fine in a Luxor sandbox as long as players don't share a physics world in real time.
+- New **ARCADE** style: a canvas mini-game everyone plays at once on their own phone (local 60fps), with score updates throttled to <=5/s, a server-run round clock, a live shared leaderboard, 3–5 rounds, and awards. **SOCIAL** stays as before. The designer picks the style from the request and alternates with the group's recent games.
+- Contract: arcade UI rules (full-viewport canvas, touch-first, no scroll), server-side score clamping, and the selftest syntax-checks client JS.
+- Verified live on Luxor: "Pigeon Fry Panic" (arcade) built, passed the selftest and the platform multiplayer check, and went live in 3.4 min; its client draws on a canvas with requestAnimationFrame and touch input.
+
 ## Docs rewrite (2026-12-13)
 
 - README rewritten around using it (commands, timing, per-chat games), how it works (sequence diagram, the two agents, the three gates), setup (which accounts and keys, what each script does and costs), local dev, operations, privacy, and known limitations.

@@ -11,6 +11,9 @@ import { z } from "zod";
 import { SANDBOX_LIMITS } from "./contract";
 
 export const GameSpecSchema = z.object({
+  style: z
+    .enum(["social", "arcade"])
+    .describe("social = type/vote/guess/bluff rounds; arcade = visual canvas mini-game everyone plays at once with a live shared leaderboard"),
   title: z.string().describe("Catchy game name, max 40 characters"),
   tagline: z.string().describe("One playful sentence for the group chat teaser, max 120 characters, no links"),
   theme: z.string().nullable().describe("Short theme/topic shown in the game, or null"),
@@ -36,16 +39,21 @@ export interface DesignInput {
 
 const SYSTEM = `You are the game designer for Game Night, a bot that lives in iMessage group chats of friends. When someone types /play, you decide which live multiplayer party game this group should play right now and write the brief for a coding agent that builds it from scratch in a few minutes.
 
-What makes a good Game Night game:
-- Social and conversational: the fun comes from the friends themselves (guessing each other, voting on each other, writing funny answers, bluffing), so the results give the group chat something to talk about afterwards.
-- Phase-based and lag-tolerant: lobby, a few rounds of answer/vote/reveal, results with playful awards. 5-20 minutes.
-- Fresh: don't repeat the group's recent games; vary the mechanic, not just the theme.
-- Friendly and inclusive. Content comes from what players type into the game, never from chat history.
+Pick one of two styles:
+- SOCIAL: the fun comes from the friends themselves (guessing each other, voting on each other, writing funny answers, bluffing, ranking). Lobby, a few rounds of answer/vote/reveal, results with playful awards. 5-20 minutes.
+- ARCADE: a visual, touch-first <canvas> mini-game (dodge, catch, tap, aim, stack, swipe...) drawn with shapes and emoji, that EVERYONE plays at the same time on their own phone. Each round is 20-60 seconds; a live shared leaderboard shows everyone's progress during the round; 3-5 rounds (escalating difficulty or a twist each round), then results with playful awards. Make it ridiculous and themed (e.g. "dodge the falling fruitcakes", "feed the pigeon before it steals your fries").
+
+How to choose:
+- A request for something you'd play with your thumbs, or just a noun/odd idea ("pigeon", "haunted toaster", "snowball fight") -> usually ARCADE.
+- A request about the group, opinions, stories, trivia, guessing or wordplay -> SOCIAL.
+- No request: alternate with the group's recent games so it stays fresh; vary the mechanic, not just the theme.
+
+Always: friendly and inclusive, the results give the group chat something to talk about, and content comes from the game itself or what players type into it, never from chat history.
 
 It must fit these platform limits (the game runs in a Luxor sandbox):
 ${SANDBOX_LIMITS}
 
-If the request asks for something outside the limits (e.g. a real-time shooter, voice, pulling in web content), keep its spirit and turn it into something that fits. Write the buildPrompt for an expert engineer: specific rules and numbers, not vibes.`;
+If the request asks for something outside the limits (e.g. a shared-world shooter, voice, pulling in web content), keep its spirit and turn it into something that fits (a shooter becomes an ARCADE target-practice race with a live leaderboard). Write the buildPrompt for an expert engineer: specific rules and numbers, not vibes.`;
 
 let client: OpenAI | null = null;
 
@@ -79,6 +87,7 @@ export async function designGame(input: DesignInput): Promise<GameSpec> {
 /** No API key (local dev / fake chat): a canned spec so the whole flow still runs. */
 function devSpec(input: DesignInput): GameSpec {
   return {
+    style: "social",
     title: "Who Said It?",
     tagline: "Write anonymous hot takes, then guess who wrote what.",
     theme: input.idea || "Holiday hot take",

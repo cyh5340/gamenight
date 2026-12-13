@@ -101,11 +101,18 @@ export function displayTitle(game: GameRow): string {
 }
 
 function recentTitles(chatId: string): string[] {
-  return (
-    db()
-      .prepare("SELECT title FROM games WHERE group_id = ? AND title IS NOT NULL ORDER BY created_at DESC LIMIT 5")
-      .all(chatId) as { title: string }[]
-  ).map((r) => r.title);
+  const rows = db()
+    .prepare("SELECT title, spec_json FROM games WHERE group_id = ? AND title IS NOT NULL ORDER BY created_at DESC LIMIT 5")
+    .all(chatId) as { title: string; spec_json: string | null }[];
+  return rows.map((r) => {
+    let style = "";
+    try {
+      style = (JSON.parse(r.spec_json ?? "{}") as { style?: string }).style ?? "";
+    } catch {
+      /* older rows */
+    }
+    return style ? `${r.title} (${style})` : r.title;
+  });
 }
 
 /** Estimated design + build time, from the last 10 successful builds. */

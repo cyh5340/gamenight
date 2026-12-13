@@ -25,6 +25,8 @@ Built for **Merry Shipmas (NERDCONF)** on [Linq](https://docs.linqapp.com/channe
 
 ## Using it
 
+Games come in two styles, and the designer picks one from your request: **social** (type, vote, guess, bluff, then a reveal) or **arcade** (a visual tap/dodge/catch mini-game everyone plays at the same time on their own phone, with a live shared leaderboard). `/play pigeon` will likely be arcade; `/play how well do we know each other` will be social.
+
 Text the bot's number. In a **1:1 chat**, `play` on its own works. In a **group chat**, use the slash commands (plain chatter is ignored, so the bot never hijacks a conversation).
 
 | Text | What happens |
@@ -77,12 +79,13 @@ sequenceDiagram
 |---|---|---|
 | Code | [`apps/home/src/lib/agents/linq-agent.ts`](apps/home/src/lib/agents/linq-agent.ts) | [`apps/home/src/lib/agents/luxor-agent.ts`](apps/home/src/lib/agents/luxor-agent.ts) |
 | Model | OpenAI Responses API with a strict JSON schema (`LLM_MODEL`, default `gpt-5.5`) | OpenAI Codex CLI (`codex exec`), preinstalled on Luxor's base image |
+| Decides | Style (social / arcade), title, rules, screens, scoring | All the code, on top of the starter kit |
 | Input | Only the text after `/play`, group size, and recent game titles. Never chat history. | The design: title, rules, screens, scoring |
-| Output | `{ title, tagline, theme, buildPrompt, estMinutes }` | A public URL for a running, tested game |
+| Output | `{ style, title, tagline, theme, buildPrompt, estMinutes }` | A public URL for a running, tested game |
 
 ### Every game must pass three gates before a link is sent
 
-1. **Build rules** ([`contract.ts`](apps/home/src/lib/agents/contract.ts)): what fits a Luxor sandbox (one process, one port, phone-friendly turn-based play for 3–16 players, no outside internet at runtime, ~4h lifetime), plus the plumbing Game Night needs (join key, reconnect to the same seat, results callback). Codex builds on a starter kit ([`apps/room/kit`](apps/room/kit)) that already has that plumbing.
+1. **Build rules** ([`contract.ts`](apps/home/src/lib/agents/contract.ts)): what fits a Luxor sandbox (one process, one port, 3–16 players on phones, no outside internet at runtime, ~4h lifetime; social rounds or arcade games where each phone runs its own canvas and only sends scores, never a shared real-time physics world), plus the plumbing Game Night needs (join key, reconnect to the same seat, results callback). Codex builds on a starter kit ([`apps/room/kit`](apps/room/kit)) that already has that plumbing.
 2. **Self-test:** a script Codex writes in which 3+ bot players finish a full game over real sockets.
 3. **Platform multiplayer check:** written fresh into the sandbox at check time, so Codex can't edit it. Three players join with different tokens and each must see all three names; a wrong room key must be refused.
 

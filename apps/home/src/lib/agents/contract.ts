@@ -11,7 +11,10 @@ export const KIT_DIR = "/home/tenki/kit";
 export const SANDBOX_LIMITS = `
 - The game runs as ONE Node.js process inside a small Linux VM (2 vCPU, 4 GB) with ONE exposed HTTP port. Phones reach it through a single HTTPS preview URL; client and server share that origin.
 - Live multiplayer for 3-16 players on phones in iOS Safari, opened from an iMessage link. No app, no account: players type a display name.
-- Realtime over Socket.IO (long-polling first, then WebSocket). The preview port allows ~256 concurrent connections and the WebSocket limit is undocumented, so keep traffic light: phase-based rounds, no twitch/physics/60fps games, no voice/video.
+- Realtime over Socket.IO (long-polling first, then WebSocket). The preview port allows ~256 concurrent connections and the WebSocket limit is undocumented, so keep network traffic light. Two game styles fit:
+  - SOCIAL: phase-based rounds where players type, vote, guess, bluff or rank, then a reveal.
+  - ARCADE: a short visual <canvas> mini-game (tap, dodge, catch, aim, stack, race the clock...) that every player plays AT THE SAME TIME on their own phone, with smooth 60fps animation running locally. Phones send only score/progress updates to the server (at most ~5 per second); the server runs the round clock and pushes a live shared leaderboard so everyone sees each other's progress, then ranks the round. Several short rounds make a game.
+- Not possible: syncing positions or physics BETWEEN players in real time (no shared-world action like a multiplayer shooter or pong), voice/video.
 - The VM has almost no outbound internet at runtime: no external APIs, no CDNs, no image/AI generation at play time. All content must be written into the game or come from what players type.
 - The VM lives at most ~4 hours; a game should take 5-20 minutes.
 - The build is done by a coding agent in a few minutes, so the design must be buildable in plain JavaScript in one sitting: simple rules, 3-6 screens.
@@ -35,6 +38,7 @@ ${SANDBOX_LIMITS}
 7. Server-authoritative: all state and timers live on the server; clients only render the state for their player and send actions. One idle player must never block a round (server timers auto-advance). Never send hidden info (e.g. secret answers, who wrote what) to clients before the reveal.
 8. Host = first player to join. The host starts the game, can skip a stalled phase, and can remove a player. Late joiners after the start may watch.
 9. Mobile-first UI: 17px+ text, 52px+ tap targets, works in light and dark mode (prefers-color-scheme), no horizontal scrolling, safe-area insets. Fun, festive, readable.
+   ARCADE games: a full-viewport <canvas> during play, touch controls first (mouse/keyboard as a bonus), no page scrolling or zoom while playing (touch-action: none on the canvas), drawn with shapes/emoji/text only (no image files), animated with requestAnimationFrame timed by the frame timestamp. Keep a small HUD at the top with your score, time left and a live mini-leaderboard of everyone. Send score updates throttled to <=5 per second; the server clamps impossible scores and decides the final ranking when its round clock ends. If a phone goes to the background mid-round, the player just stops scoring; on return they rejoin the current round or wait for the next one.
 10. Persist nothing under /tmp. Keep everything in memory (optionally snapshot to ${GAME_DIR}/state.json).
 11. When the game ends, call the starter's \`postResults(summary)\` exactly once. Summary shape:
     {"kind":"generated","title":string,"theme":string|null,"playerCount":number,"roundsPlayed":number,
@@ -44,7 +48,7 @@ ${SANDBOX_LIMITS}
      "startedAt":number|null,"endedAt":number|null}
     The final screen shows standings and a button linking to process.env.RESULTS_URL (if set).
 12. Content comes only from the game itself and what players type into it. Keep it friendly; no slurs, no sexual content.
-13. Write \`selftest.mjs\` and an npm script \`"selftest": "node selftest.mjs"\` that starts the server on a random port, connects at least 3 bot players with socket.io-client (already in node_modules), plays a COMPLETE game to the end through the real socket protocol (use short timers via an env var if needed), asserts that a results summary matching the shape above was produced, then exits 0. Run it and iterate until it passes.
+13. Write \`selftest.mjs\` and an npm script \`"selftest": "node selftest.mjs"\` that starts the server on a random port, connects at least 3 bot players with socket.io-client (already in node_modules), plays a COMPLETE game to the end through the real socket protocol (use short timers via an env var if needed; for ARCADE games the bots send score updates instead of playing the canvas), asserts that a results summary matching the shape above was produced, then exits 0. Also syntax-check every client .js file (e.g. \`node --check public/*.js\`). Run it and iterate until it passes.
 
 ## Presence protocol (the platform checks this before deploying; keep it exactly)
 - Client -> server: \`hello\` with \`{ token, name }\` and an ack callback. The ack is \`{ ok: true, playerId }\` once seated (\`{ ok: false, error: "needs-name" }\` if a new token sends no name).
