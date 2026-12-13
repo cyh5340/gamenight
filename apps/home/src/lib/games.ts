@@ -158,7 +158,8 @@ async function generateAndShare(game: GameRow, opts: ShareOptions = {}): Promise
     const design = {
       idea: game.theme,
       // Real participants from Linq's chat record; members seen talking as a fallback.
-      headcount: (await chatHeadcount(chatId)) ?? Math.max(1, groupSize(chatId)),
+      // Library seeds aren't a real chat: design them for a small group.
+      headcount: opts.seed ? 4 : ((await chatHeadcount(chatId)) ?? Math.max(1, groupSize(chatId))),
       recentTitles: recentTitles(chatId),
       localTime: localTime(Date.now()),
     };
@@ -269,8 +270,9 @@ function safeJson(text: string): never | Parameters<typeof mergeConfig>[1] {
 }
 
 /** Library seeding (admin): build fresh games for these ideas, save them, post nothing. */
+const SEED_CHAT = "library-seed";
+
 export async function seedLibrary(ideas: string[]): Promise<string[]> {
-  const SEED_CHAT = "library-seed";
   db().prepare("INSERT OR IGNORE INTO groups (id, created_at, intro_sent, is_fake) VALUES (?, ?, 1, 1)").run(SEED_CHAT, Date.now());
   const games = ideas.map((idea) => insertGame(SEED_CHAT, idea, "designing", null));
   // Two at a time: seeding is a one-off, but don't hog the fresh-build capacity.
@@ -549,7 +551,7 @@ export async function recoverInFlightGames(now = Date.now()): Promise<void> {
     console.log(`[games] resuming interrupted build ${game.id}`);
     // Restart the clock so the ETA stats and stuck-build timer measure this attempt.
     db().prepare("UPDATE games SET status = 'designing', build_started_at = ?, started_at = ? WHERE id = ?").run(now, now, game.id);
-    void generateAndShare(getGame(game.id)!);
+    void generateAndShare(getGame(game.id)!, { seed: game.group_id === SEED_CHAT });
   }
 }
 

@@ -246,13 +246,16 @@ Environment=PATH=${nodeBin}:/usr/local/bin:/usr/bin:/bin
 ExecStart=${nodeBin}/node node_modules/next/dist/bin/next start -H 0.0.0.0 -p ${PORT}
 Restart=always
 RestartSec=3
+# The sandbox keeps no journal, so log to a file (rotated by size below).
+StandardOutput=append:${HOME}/gamenight-home.log
+StandardError=append:${HOME}/gamenight-home.log
 
 [Install]
 WantedBy=multi-user.target
 `;
 await run(
   session,
-  `cat > /etc/systemd/system/gamenight-home.service <<'UNIT'\n${unit}UNIT\nsystemctl daemon-reload && systemctl enable gamenight-home >/dev/null 2>&1 && systemctl restart gamenight-home`,
+  `f=${HOME}/gamenight-home.log; [ -f $f ] && [ $(stat -c %s $f) -gt 50000000 ] && mv $f $f.1; cat > /etc/systemd/system/gamenight-home.service <<'UNIT'\n${unit}UNIT\nsystemctl daemon-reload && systemctl enable gamenight-home >/dev/null 2>&1 && systemctl restart gamenight-home`,
   { root: true },
 );
 
@@ -273,7 +276,7 @@ for (let i = 0; i < 60 && !ok; i++) {
   if (!ok) await new Promise((r) => setTimeout(r, 2000));
 }
 if (!ok) {
-  const logs = await run(session, "journalctl -u gamenight-home -n 60 --no-pager || true", { root: true });
+  const logs = await run(session, `tail -60 ${HOME}/gamenight-home.log || true`, { root: true });
   throw new Error(`Home didn't become healthy at ${PUBLIC_URL}/api/health\n${logs}`);
 }
 console.log("  ✓ healthy");

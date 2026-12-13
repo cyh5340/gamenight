@@ -1,8 +1,8 @@
 # 🎄 Game Night
 
-**Text a phone number, get a brand-new multiplayer party game a few minutes later.**
+**Text a phone number, get a multiplayer party game made for you, usually in about a minute.**
 
-Game Night is an iMessage bot. Text it `/play` (1:1 or in a group chat) and two AI agents get to work. One invents a party game for your group, the other writes and deploys it in its own cloud sandbox. Then the bot texts back a link. Everyone taps it, plays on their phone (no app, no account), and the results come back to the chat.
+Game Night is an iMessage bot. Text it `/play <idea>` (1:1 or in a group chat) and two AI agents get to work. One decides what you should play: usually a proven game from the library, re-themed with your own title, colors, characters, wording and difficulty, or a brand-new game when your idea needs one. The other puts it online in its own cloud sandbox. Then the bot texts back a link. Everyone taps it, plays on their phone (no app, no account), and the results come back to the chat.
 
 Built for **Merry Shipmas (NERDCONF)** on [Linq](https://docs.linqapp.com/channel/imessage) (iMessage API) and [Luxor Sandbox](https://luxor.ai/docs/sandbox/quickstart) (cloud VMs), with OpenAI models.
 
@@ -94,6 +94,17 @@ sequenceDiagram
 3. **Platform multiplayer check:** written fresh into the sandbox at check time, so Codex can't edit it. Three players join with different tokens and each must see all three names; a wrong room key must be refused.
 
 If gate 2 or 3 fails, Codex gets the failure output for one repair attempt. If it fails again, the chat gets *"😵 The game I was building fell apart"* instead of a broken link.
+
+### The game library (reuse, personalized)
+
+Most "AI-made" games are new themes on a handful of mechanics, so Game Night reuses mechanics and personalizes everything else:
+
+- Every fresh build that passes the checks is saved to the **library**: its code plus its `game.config.json`, which holds everything a player notices (title, tagline, color palette, emoji cast, every on-screen line, tuning like rounds, speeds and spawn rates). Games must read all of that from the config; the platform check rejects hard-coded titles.
+- On `/play <idea>`, the Linq agent sees the library and picks one of two paths:
+  - **Re-theme:** a saved game's mechanic fits. It writes a new config for this person: their title and colors, characters as emoji, wording in the theme's voice, and difficulty tuned to the request and the player count. It's merged onto the template's own shape, so nothing can break, then restored in a fresh sandbox, re-checked and started. No Codex build.
+  - **Build:** the idea needs a mechanic the library doesn't have. A full Codex build, which then joins the library.
+- A re-theme that fails its checks falls back to a fresh build; a template that fails 3 times is retired.
+- `pnpm seed:library` builds a starter set of 8 mechanics (catch, dodge, whack-a-mole, stacking, flinging, draw-and-guess, memory match, reaction duel). `pnpm seed:library --status` shows the library and the last 24h of token usage.
 
 ### Links, results, cleanup
 
@@ -192,11 +203,13 @@ pnpm typecheck
 | Task | How |
 |---|---|
 | Ship a code change | commit, then `pnpm deploy:home` |
+| Change the starter kit (`apps/room/kit`) | `pnpm snapshot:builder`, then `pnpm deploy:home` |
+| See / grow the game library | `pnpm seed:library --status` / `pnpm seed:library` |
 | See running sandboxes / kill leftovers | `pnpm rooms:cleanup --dry-run`, then without `--dry-run` |
 | Stop a game as a player | text `/stop` |
 | Check the server is up | `curl $PUBLIC_URL/api/health` → `{"ok":true,"sha":"<deployed commit>"}` |
 
-**Costs and guards.** At Luxor list price the home sandbox is ~$2/day. Each game sandbox (1 vCPU / 2 GB) is ~$0.08/hour and is shut down when results arrive, on `/stop`, after **10 minutes with nobody connected** (the home server polls each game's `/healthz`), or after 2 hours at most. A measured build used ~2.7k tokens to design and ~48k tokens for Codex to build; each Codex run is also limited to 12 minutes (24 with the repair pass). Spend is capped by `CHAT_BUILDS_PER_DAY` (default 5 per chat), `MAX_CONCURRENT_BUILDS` (8) and `DAILY_BUILD_CAP` (150 per 24h). Over a limit, the bot replies with a friendly message instead of building. Every game's design and build token counts are stored in the `games` table.
+**Costs and guards.** At Luxor list price the home sandbox is ~$2/day. Each game sandbox (1 vCPU / 2 GB) is ~$0.08/hour and is shut down when results arrive, on `/stop`, after **10 minutes with nobody connected** (the home server polls each game's `/healthz`), or after 2 hours at most. A measured build used ~2.7k tokens to design and ~48k tokens for Codex to build; each Codex run is also limited to 12 minutes (24 with the repair pass). Fresh Codex builds (the expensive path) are capped by `CHAT_BUILDS_PER_DAY` (default 5 per chat), `MAX_CONCURRENT_BUILDS` (8) and `DAILY_BUILD_CAP` (150 per 24h). Past those limits, `/play` re-themes a library game instead. Any game, re-themed or fresh, is capped by `CHAT_GAMES_PER_DAY` (20) and `MAX_CONCURRENT_STARTS` (30). Over a limit, the bot replies with a friendly message. Every game's design and build token counts are stored in the `games` table.
 
 ---
 
