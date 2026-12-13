@@ -9,7 +9,8 @@ import { deleteChatVm, pauseChatVm, stopChatGame } from "./chat-vm";
 import { applyCredit, balance, centsToMc, creditCheck, creditsPageUrl, ensureCreditAccount, formatCredits, meterVm } from "./credits";
 import { gameBuilder, type BuiltGame } from "./agents/luxor-agent";
 import { customizeConfig, designGame, planGame } from "./agents/linq-agent";
-import { getTemplate, listTemplates, markTemplateFailed, markTemplateUsed, mergeConfig, readArchive, saveTemplate } from "./library";
+import { searchOpenSourceGames } from "./online";
+import { getTemplate, listTemplates, markTemplateFailed, markTemplateUsed, mergeConfig, saveTemplate } from "./library";
 import { estimateBuildMs, formatEta } from "./eta";
 import { formatWhen } from "./when";
 
@@ -166,9 +167,10 @@ async function generateAndShare(game: GameRow, opts: ShareOptions = {}): Promise
       localTime: localTime(Date.now()),
     };
     const buildAllowed = opts.seed || (freshLimitReason(chatId) === null && creditCheck(chatId).canBuildFresh);
-    const catalog = canReuse
-      ? listTemplates().map((t) => ({ id: t.id, title: t.title, style: t.style, mechanic: t.mechanic, minPlayers: t.min_players, maxPlayers: t.max_players }))
-      : [];
+    // Games that fit this chat's size (the request may still ask for another count; the planner checks).
+    const all = canReuse ? listTemplates() : [];
+    const fitting = all.filter((t) => t.min_players <= design.headcount && design.headcount <= t.max_players);
+    const catalog = (fitting.length ? fitting : all).map((t) => ({ id: t.id, title: t.title, style: t.style, mechanic: t.mechanic, minPlayers: t.min_players, maxPlayers: t.max_players }));
     if (!buildAllowed && catalog.length === 0) throw new LimitError(freshLimitReason(chatId)!);
     const plan = await planGame({ ...design, catalog, buildAllowed });
     db()
@@ -201,7 +203,7 @@ async function generateAndShare(game: GameRow, opts: ShareOptions = {}): Promise
         title = merged.title ?? title;
         tagline = merged.tagline ?? tagline;
         db().prepare("UPDATE games SET title = ?, design_tokens = COALESCE(design_tokens, 0) + ? WHERE id = ?").run(title, custom.tokens ?? 0, game.id);
-        built = await builder.deployTemplate(readArchive(template), JSON.stringify(merged, null, 2), ctx, log);
+        built = await builder.deployTemplate(template, JSON.stringify(merged, null, 2), ctx, log);
         markTemplateUsed(template.id);
       } catch (e) {
         if (stopped()) return;
@@ -219,9 +221,16 @@ async function generateAndShare(game: GameRow, opts: ShareOptions = {}): Promise
       db()
         .prepare("UPDATE games SET mode = 'fresh', template_id = NULL, title = ?, spec_json = ? WHERE id = ?")
         .run(spec.title, JSON.stringify(spec), game.id);
-      built = await builder.build(spec, ctx, log);
+      // Nothing in the library fits: look for an open-source game with this mechanic to adapt.
+      const query = (plan.mode === "build" && plan.searchQuery) || spec.mechanic;
+      const sources = opts.seed ? [] : await searchOpenSourceGames(query);
+      log("open-source candidates", sources.map((c) => c.fullName).join(", ") || "none");
+      built = await builder.build(spec, { ...ctx, sources }, log);
       if (built.archive && built.defaultConfig) {
         const templateId = saveTemplate({
+          source: built.adaptedFrom ? "online" : "built",
+          sourceUrl: built.adaptedFrom?.url ?? null,
+          license: built.adaptedFrom?.license ?? null,
           sourceGameId: game.id,
           title: spec.title,
           style: spec.style,

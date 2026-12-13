@@ -133,12 +133,16 @@ export interface CatalogEntry {
 export const PlanSchema = GameSpecSchema.extend({
   mode: z.enum(["reuse", "build"]).describe("reuse = re-theme a saved game from the library; build = write a new game"),
   templateId: z.string().nullable().describe("For reuse: the library id. Otherwise null."),
+  searchQuery: z
+    .string()
+    .describe('For build: 2-5 keywords to find an open-source browser game with this mechanic on GitHub (e.g. "snake", "tetris blocks", "pong paddle", "tower defense"): the mechanic, not the theme. For reuse: "".'),
 });
 export type Plan = z.infer<typeof PlanSchema> & { tokens?: number };
 
-const PLAN_RULES = `You also have a LIBRARY of saved games that already work. Re-theming one is instant and nearly free; building a new one takes minutes and costs much more. Most requests are a new theme on a familiar mechanic, so:
-- mode "reuse" when a library game's MECHANIC fits the request and the player count fits its range. The theme can be completely different: it will get its own title, colors, characters, wording and tuning, so it feels like the person made it. Put the new title/tagline/theme you'd give it in those fields; buildPrompt can be "".
-- mode "build" only when the request needs a mechanic the library doesn't have, or explicitly asks for something brand new/never seen. Then fill every field as a full design.
+const PLAN_RULES = `You also have a LIBRARY of games that already work and look polished. Re-theming one is instant and nearly free: it gets its own title, colors, characters (emoji), all its wording and its tuning (speed, difficulty, rounds), so it feels like the person made it. Building a new game takes several minutes and costs much more. So:
+- Strongly prefer mode "reuse". Pick the library game whose MECHANIC is closest to what the request is really about, even loosely: "basketball" -> a flick/aim game; "zombies" -> dodge or tap-targets; "cooking" -> catch; "ninja" -> slice; "jump" -> flap; "build a tower/cake" -> stack; "quick draw / western" -> reaction; "guess my drawing / pictionary" -> draw-and-guess. The theme can be anything. Put the new title/tagline/theme you'd give it in those fields; buildPrompt and searchQuery can be "".
+- The player count must fit the game's range (e.g. a game for 2+ players can't be picked for a 1:1 chat).
+- mode "build" only when NOTHING in the library is even close: the request needs a mechanic none of them has (e.g. snake, tetris, a maze, a word-free puzzle like 2048, a racing line game), or explicitly asks for a brand-new kind of game. Then fill every field as a full design, plus searchQuery: we look for an open-source game with that mechanic to adapt.
 - If building isn't allowed right now, you must pick the closest library game.`;
 
 export async function planGame(input: DesignInput & { catalog: CatalogEntry[]; buildAllowed: boolean }): Promise<Plan> {
@@ -146,7 +150,7 @@ export async function planGame(input: DesignInput & { catalog: CatalogEntry[]; b
   if (!apiKey || input.catalog.length === 0) {
     if (!input.buildAllowed) throw new Error("No library games and building isn't allowed");
     const spec = await designGame(input);
-    return { ...spec, mode: "build", templateId: null };
+    return { ...spec, mode: "build", templateId: null, searchQuery: spec.mechanic };
   }
   client ??= new OpenAI({ apiKey, baseURL: process.env.LLM_BASE_URL || undefined, timeout: 120_000, maxRetries: 1 });
   const catalog = input.catalog

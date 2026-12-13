@@ -10,6 +10,7 @@ import { config } from "./config";
 import { db, type GroupRow } from "./db";
 import { meterVm } from "./credits";
 import { GAME_PORT } from "./agents/contract";
+import { currentSnapshotId } from "./image";
 
 type Sandbox = InstanceType<typeof import("@luxorai/sandbox").LuxorSandbox>;
 export type ChatSession = Awaited<ReturnType<Sandbox["createAndWait"]>>;
@@ -68,8 +69,8 @@ export function getOrCreateChatVm(chatId: string): Promise<{ session: ChatSessio
       setVm(chatId, { vm_state: "deleted", vm_ref: null, vm_url: null });
     }
 
-    const snapshotId = process.env.ROOM_SNAPSHOT_ID;
-    if (!snapshotId) throw new Error("ROOM_SNAPSHOT_ID is not set (run scripts/build-builder-snapshot.ts)");
+    // The newest image: every library game is already inside it.
+    const snapshotId = currentSnapshotId();
     const session = await (await luxor()).createAndWait({
       name: `gamenight-chat-${chatId.slice(0, 8)}`,
       snapshotId,

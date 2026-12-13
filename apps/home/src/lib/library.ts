@@ -1,7 +1,12 @@
 // The game library: saved, verified games that can be re-themed with a new config.
+// Three sources: the hand-built games in the repo (apps/room/library, loaded at startup),
+// games an agent built from scratch, and games an agent adapted from open source.
+// Every enabled game is also baked into the VM image (see image.ts) so it starts instantly.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { config, newSecret } from "./config";
 import { db, type TemplateRow } from "./db";
 
@@ -17,6 +22,9 @@ export interface SaveTemplateInput {
   maxPlayers: number;
   defaultConfig: string;
   archive: Uint8Array;
+  source?: "built" | "online";
+  sourceUrl?: string | null;
+  license?: string | null;
 }
 
 export function saveTemplate(t: SaveTemplateInput): string {
@@ -25,13 +33,112 @@ export function saveTemplate(t: SaveTemplateInput): string {
   mkdirSync(dir, { recursive: true });
   const archivePath = join(dir, `${id}.tgz`);
   writeFileSync(archivePath, t.archive);
+  const hash = createHash("sha256").update(t.archive).digest("hex");
   db()
     .prepare(
-      `INSERT INTO templates (id, source_game_id, title, style, mechanic, min_players, max_players, default_config, archive_path, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO templates (id, source_game_id, title, style, mechanic, min_players, max_players, default_config, archive_path, created_at, source, source_url, license, archive_hash)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(id, t.sourceGameId, t.title, t.style, t.mechanic, t.minPlayers, t.maxPlayers, t.defaultConfig, archivePath, Date.now());
+    .run(id, t.sourceGameId, t.title, t.style, t.mechanic, t.minPlayers, t.maxPlayers, t.defaultConfig, archivePath, Date.now(), t.source ?? "built", t.sourceUrl ?? null, t.license ?? null, hash);
   return id;
+}
+
+// ---- hand-built games from the repo --------------------------------------------------------
+
+interface RepoMeta {
+  id: string;
+  engine: "arcade" | null;
+  title: string;
+  style: string;
+  mechanic: string;
+  minPlayers: number;
+  maxPlayers: number;
+}
+
+/** apps/room/library in the deployed checkout (the home server runs from apps/home). */
+export function repoLibraryDir(): string {
+  return process.env.LIBRARY_SRC_DIR || resolve(process.cwd(), "../room/library");
+}
+
+/** The arcade engine, also given to build agents as a starting point. */
+export function engineDir(): string {
+  return join(repoLibraryDir(), "_engine");
+}
+
+function files(dir: string): string[] {
+  return readdirSync(dir)
+    .sort()
+    .flatMap((name) => {
+      const p = join(dir, name);
+      if (name === "node_modules") return [];
+      return statSync(p).isDirectory() ? files(p) : [p];
+    });
+}
+
+/** Same as apps/room/library/assemble.mjs: engine games are _engine/ + the game's own files. */
+export function assembleRepoGame(id: string, outDir: string): RepoMeta {
+  const src = join(repoLibraryDir(), id);
+  const meta = JSON.parse(readFileSync(join(src, "meta.json"), "utf8")) as RepoMeta;
+  rmSync(outDir, { recursive: true, force: true });
+  mkdirSync(outDir, { recursive: true });
+  if (meta.engine === "arcade") cpSync(engineDir(), outDir, { recursive: true });
+  cpSync(src, outDir, { recursive: true, filter: (p) => !p.includes("node_modules") && !/selftest-\d+\.json$/.test(p) });
+  return meta;
+}
+
+/** Content hash of a folder (paths + bytes), stable across re-assembly unlike a tarball's. */
+function hashDir(dir: string): string {
+  const h = createHash("sha256");
+  for (const f of files(dir)) h.update(relative(dir, f)).update("\0").update(readFileSync(f)).update("\0");
+  return h.digest("hex");
+}
+
+/**
+ * Loads the repo's hand-built games into the library (new or changed ones get a fresh archive),
+ * retires repo games that were removed, and retires the old agent-built library seeds that the
+ * hand-built games replace. Runs at startup; cheap (local files only).
+ */
+export function syncRepoLibrary(): { added: string[]; updated: string[]; retired: number } {
+  const src = repoLibraryDir();
+  const out = { added: [] as string[], updated: [] as string[], retired: 0 };
+  if (!existsSync(src)) {
+    console.warn(`[library] no repo library at ${src}`);
+    return out;
+  }
+  const work = join(config.dataDir, "library");
+  const archives = join(config.dataDir, "templates");
+  mkdirSync(archives, { recursive: true });
+  const ids: string[] = [];
+  for (const entry of readdirSync(src, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith("_") || !existsSync(join(src, entry.name, "meta.json"))) continue;
+    const dir = join(work, entry.name);
+    const meta = assembleRepoGame(entry.name, dir);
+    const id = `lib_${meta.id}`;
+    ids.push(id);
+    const hash = hashDir(dir);
+    const existing = db().prepare("SELECT archive_hash FROM templates WHERE id = ?").get(id) as { archive_hash: string | null } | undefined;
+    if (existing?.archive_hash === hash) continue;
+    const archivePath = join(archives, `${id}.tgz`);
+    execFileSync("tar", ["-czf", archivePath, "-C", dir, "."]);
+    const defaultConfig = readFileSync(join(dir, "game.config.json"), "utf8");
+    db()
+      .prepare(
+        `INSERT INTO templates (id, source_game_id, title, style, mechanic, min_players, max_players, default_config, archive_path, created_at, source, archive_hash, enabled, failures)
+         VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'library', ?, 1, 0)
+         ON CONFLICT(id) DO UPDATE SET title = excluded.title, style = excluded.style, mechanic = excluded.mechanic,
+           min_players = excluded.min_players, max_players = excluded.max_players, default_config = excluded.default_config,
+           archive_path = excluded.archive_path, archive_hash = excluded.archive_hash, enabled = 1, failures = 0`,
+      )
+      .run(id, meta.title, meta.style, meta.mechanic, meta.minPlayers, meta.maxPlayers, defaultConfig, archivePath, Date.now(), hash);
+    (existing ? out.updated : out.added).push(id);
+  }
+  const placeholders = ids.map(() => "?").join(",") || "''";
+  out.retired += Number(db().prepare(`UPDATE templates SET enabled = 0 WHERE source = 'library' AND enabled = 1 AND id NOT IN (${placeholders})`).run(...ids).changes);
+  // The first library was seeded by an agent (mostly solo designs); the hand-built games replace it.
+  out.retired += Number(
+    db().prepare("UPDATE templates SET enabled = 0 WHERE source = 'built' AND enabled = 1 AND source_game_id IN (SELECT id FROM games WHERE group_id = 'library-seed')").run().changes,
+  );
+  return out;
 }
 
 /** Enabled templates, most used and newest first (the catalog the Linq agent picks from). */

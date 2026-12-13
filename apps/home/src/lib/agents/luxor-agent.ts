@@ -13,6 +13,12 @@
 import { config } from "../config";
 import { LocalRoomProvider } from "../rooms/local";
 import { getOrCreateChatVm, stopGameInVm } from "../chat-vm";
+import { bakedPath, currentSnapshotId } from "../image";
+import type { TemplateRow } from "../db";
+import { engineDir, readArchive, repoLibraryDir } from "../library";
+import type { Candidate } from "../online";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
 import { ACCEPTANCE_SCRIPT, BUILD_CONTRACT, GAME_DIR, GAME_PORT, KIT_DIR } from "./contract";
 import type { GameSpec } from "./linq-agent";
 
@@ -23,6 +29,8 @@ export interface BuildContext {
   resultsUrl: string;
   /** Build/run inside this chat's VM. Omitted for one-off VMs (library seeding). */
   chatId?: string;
+  /** Open-source games found for this request (fresh builds only): the agent may adapt one. */
+  sources?: Candidate[];
   /** Called as soon as the sandbox exists, so a /stop mid-build can tear it down. */
   onStarted?: (ref: string, provider: "luxor" | "local") => void;
 }
@@ -38,6 +46,8 @@ export interface BuiltGame {
   /** Fresh builds only: the verified code (tar.gz, no node_modules) and its config, for the library. */
   archive?: Uint8Array;
   defaultConfig?: string;
+  /** Set when the agent adapted one of ctx.sources (license as GitHub reports it, not as the agent claims). */
+  adaptedFrom?: { url: string; license: string };
 }
 
 export type Progress = (stage: "building" | "testing" | "deploying", detail?: string) => void;
@@ -45,7 +55,7 @@ export type Progress = (stage: "building" | "testing" | "deploying", detail?: st
 export interface GameBuilder {
   build(spec: GameSpec, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame>;
   /** Re-theme a saved game with a new config (no AI build). Only the Luxor builder supports it. */
-  deployTemplate?(archive: Uint8Array, configJson: string, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame>;
+  deployTemplate?(template: TemplateRow, configJson: string, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame>;
   destroy(ref: string): Promise<void>;
 }
 
@@ -110,8 +120,7 @@ class LuxorGameBuilder implements GameBuilder {
       await stopGameInVm(session);
       return { session, run: runner(session), url, oneOff: false };
     }
-    const snapshotId = process.env.ROOM_SNAPSHOT_ID;
-    if (!snapshotId) throw new Error("ROOM_SNAPSHOT_ID is not set (run scripts/build-builder-snapshot.ts)");
+    const snapshotId = currentSnapshotId();
     const session = await new LuxorSandbox().createAndWait({
       name: `gamenight-${ctx.roomId}`,
       snapshotId,
@@ -175,12 +184,12 @@ class LuxorGameBuilder implements GameBuilder {
       await session.writeFile(`${KIT_DIR}/CONTRACT.md`, BUILD_CONTRACT);
       // Codex reads AGENTS.md from the working directory automatically.
       await session.writeFile(`${KIT_DIR}/AGENTS.md`, BUILD_CONTRACT);
-      const prep = await run(`rm -rf ${GAME_DIR} && cp -r ${KIT_DIR} ${GAME_DIR}`);
+      const prep = await run(`rm -rf ${GAME_DIR} ${ENGINE_DIR} ${EXAMPLE_DIR} && cp -r ${KIT_DIR} ${GAME_DIR}`);
       if (!prep.ok) throw new Error(`prep failed: ${prep.out.slice(-500)}`);
-      await session.writeFile(
-        `${GAME_DIR}/BUILD_PROMPT.md`,
-        `# Build this game: ${spec.title}\n\nStyle: ${spec.style.toUpperCase()} (see the ${spec.style.toUpperCase()} notes in CONTRACT.md)\nPlanned players: ${spec.playerCount}${spec.playerCount === 1 ? " (SOLO: no waiting for others; see item 8 in CONTRACT.md)" : ""}\n\n${spec.buildPrompt}\n\nTheme: ${spec.theme ?? "(none)"}\nTarget length: about ${spec.estMinutes} minutes.\n\nFollow CONTRACT.md exactly. Done = \`npm run selftest\` passes.\n`,
-      );
+      // The hand-built arcade engine and one game made with it: arcade games only need a game.js.
+      await uploadDir(session, engineDir(), ENGINE_DIR);
+      await uploadDir(session, join(repoLibraryDir(), "catch"), EXAMPLE_DIR);
+      await session.writeFile(`${GAME_DIR}/BUILD_PROMPT.md`, buildPrompt(spec, ctx.sources ?? []));
 
       // The VM is the sandbox, so Codex's own sandbox/approvals are bypassed (as its docs intend
       // for externally sandboxed environments).
@@ -212,16 +221,27 @@ class LuxorGameBuilder implements GameBuilder {
         if (!check.ok) throw new Error(`${check.what} failed: ${check.out.slice(-800)}`);
       }
 
+      // Did it adapt one of the open-source games we offered? Trust GitHub's license, not the agent.
+      let adaptedFrom: BuiltGame["adaptedFrom"];
+      const source = await run(`cat ${GAME_DIR}/SOURCE.json 2>/dev/null || true`);
+      try {
+        const claimed = JSON.parse(source.out || "null") as { repo?: string } | null;
+        const match = claimed?.repo && (ctx.sources ?? []).find((c) => c.url === claimed.repo || c.fullName === claimed.repo);
+        if (match) adaptedFrom = { url: match.url, license: match.license };
+      } catch {
+        /* no or bad SOURCE.json: built from scratch */
+      }
+
       // Save the verified code (without dependencies or run-time files) for the library.
       const packed = await run(
-        `cd ${GAME_DIR} && tar --exclude=node_modules --exclude='*.log' --exclude=state.json --exclude=selftest-results.json --exclude=AGENTS.md --exclude=CONTRACT.md -czf /home/tenki/template.tgz .`,
+        `cd ${GAME_DIR} && tar --exclude=node_modules --exclude='*.log' --exclude=state.json --exclude=selftest-results.json --exclude=AGENTS.md --exclude=CONTRACT.md --exclude=BUILD_PROMPT.md --exclude=.git -czf /home/tenki/template.tgz .`,
       );
       const archive = packed.ok ? await session.readFile("/home/tenki/template.tgz") : undefined;
       const defaultConfig = packed.ok ? new TextDecoder().decode(await session.readFile(`${GAME_DIR}/game.config.json`)) : undefined;
 
       onProgress("deploying");
       const url = await this.startAndExpose(session, run, ctx, exposedUrl);
-      return { ref: session.id, url, provider: "luxor", buildTokens, archive, defaultConfig };
+      return { ref: session.id, url, provider: "luxor", buildTokens, archive, defaultConfig, adaptedFrom };
     } catch (e) {
       // Never delete a chat's VM over a failed game; its other saved state stays.
       if (oneOff) await session.close().catch(() => {});
@@ -230,15 +250,21 @@ class LuxorGameBuilder implements GameBuilder {
   }
 
   /** Re-theme a saved game: restore its code, drop in a new config, re-check, start. No AI runs. */
-  async deployTemplate(archive: Uint8Array, configJson: string, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame> {
+  async deployTemplate(template: TemplateRow, configJson: string, ctx: BuildContext, onProgress: Progress): Promise<BuiltGame> {
     const { session, run, url: exposedUrl, oneOff } = await this.open(ctx, false);
     try {
       onProgress("building", "re-theming a saved game");
-      await session.writeFile("/home/tenki/template.tgz", archive);
-      const prep = await run(
-        `rm -rf ${GAME_DIR} && mkdir -p ${GAME_DIR} && tar -xzf /home/tenki/template.tgz -C ${GAME_DIR} && cp -r ${KIT_DIR}/node_modules ${GAME_DIR}/`,
-      );
-      if (!prep.ok) throw new Error(`template restore failed: ${prep.out.slice(-500)}`);
+      // Baked into this VM's image: just copy the folder (node_modules is a symlink to the kit's).
+      // Otherwise (VM made from an older image): upload the archive from the home server.
+      const baked = bakedPath(template);
+      const copied = baked ? await run(`test -f ${baked}/server.js && rm -rf ${GAME_DIR} && cp -r ${baked} ${GAME_DIR}`) : { ok: false, out: "" };
+      if (!copied.ok) {
+        await session.writeFile("/home/tenki/template.tgz", readArchive(template));
+        const prep = await run(
+          `rm -rf ${GAME_DIR} && mkdir -p ${GAME_DIR} && tar -xzf /home/tenki/template.tgz -C ${GAME_DIR} && rm -rf ${GAME_DIR}/node_modules && ln -s ${KIT_DIR}/node_modules ${GAME_DIR}/node_modules`,
+        );
+        if (!prep.ok) throw new Error(`template restore failed: ${prep.out.slice(-500)}`);
+      }
       await session.writeFile(`${GAME_DIR}/game.config.json`, configJson);
 
       onProgress("testing");
@@ -280,4 +306,64 @@ async function waitForPublicHealth(url: string): Promise<void> {
     await new Promise((r) => setTimeout(r, 1000));
   }
   throw new Error(`preview URL never became healthy: ${url}`);
+}
+
+const ENGINE_DIR = "/home/tenki/engine";
+const EXAMPLE_DIR = "/home/tenki/engine-example";
+
+/** Copy a local folder (the home server's checkout) into the VM. */
+async function uploadDir(session: Session, from: string, to: string): Promise<void> {
+  const walk = (dir: string): string[] =>
+    readdirSync(dir).flatMap((name) => {
+      const p = join(dir, name);
+      if (name === "node_modules" || /^selftest-\d+\.json$/.test(name)) return [];
+      return statSync(p).isDirectory() ? walk(p) : [p];
+    });
+  for (const f of walk(from)) {
+    const dest = `${to}/${relative(from, f)}`;
+    await session.mkdir(dest.slice(0, dest.lastIndexOf("/")));
+    await session.writeFile(dest, readFileSync(f));
+  }
+}
+
+/** BUILD_PROMPT.md: the design, the fastest way to build it, and open-source games to adapt. */
+export function buildPrompt(spec: GameSpec, sources: Candidate[]): string {
+  const style = spec.style.toUpperCase();
+  const arcade = spec.style === "arcade";
+  return `# Build this game: ${spec.title}
+
+Style: ${style} (see the ${style} notes in CONTRACT.md)
+Planned players: ${spec.playerCount}${spec.playerCount === 1 ? " (SOLO: no waiting for others; see item 8 in CONTRACT.md)" : ""}
+
+${spec.buildPrompt}
+
+Theme: ${spec.theme ?? "(none)"}
+Target length: about ${spec.estMinutes} minutes.
+
+## Fastest way to build it
+${
+  arcade
+    ? `This is an ARCADE game, so start from the arcade engine in ${ENGINE_DIR} (already tested: lobby, rounds, live leaderboard, results, selftest, the presence protocol and every CONTRACT.md plumbing rule). You only write the mini-game:
+1. \`cp -r ${ENGINE_DIR}/. ${GAME_DIR}/\` (replaces the starter's files; keep node_modules).
+2. Read ${EXAMPLE_DIR}/ (a finished game made with the engine): public/game.js shows the mini-game API (create(api, g) returning update/draw/down/move/up; api.add/set/done for scoring, api.rng for the shared per-round seed, api.emoji/api.text for drawing, api.tuning/cast/copy from the config), game.config.json shows the config shape, meta.json the metadata.
+3. Write ${GAME_DIR}/public/game.js, ${GAME_DIR}/game.config.json (same shell copy keys as the example plus your own) and ${GAME_DIR}/meta.json ({"id","engine":"arcade","title","style","mechanic","minPlayers":1,"maxPlayers":16,"maxScorePerSecond":<the most a great player can score per second>}).
+4. Don't edit server.js, shell.js or selftest.mjs unless the game truly needs it.`
+    : `Start from the starter kit in this folder (CONTRACT.md). For a shared visual reference, ${EXAMPLE_DIR}/ is a finished, polished game on our arcade engine (${ENGINE_DIR}); copy its look and the way it reads everything from game.config.json.`
+}
+${
+  sources.length
+    ? `
+## Open-source games you may adapt (all permissively licensed)
+Adapting a good existing game is better than writing one from nothing. Look at these (git clone --depth 1 into /home/tenki/src/, read the code, keep it to a few minutes):
+${sources.map((c) => `- ${c.url} (${c.license}, ${c.stars} stars): ${c.description || "no description"}`).join("\n")}
+
+If one fits, port its core gameplay and drawing code into this game (it must still follow CONTRACT.md: our server, our multiplayer, our config, phones first). Then:
+- copy its LICENSE file to ${GAME_DIR}/THIRD_PARTY_LICENSE and keep its copyright notices in the code you ported;
+- write ${GAME_DIR}/SOURCE.json: {"repo": "<the repo URL above>", "license": "<its license>"}.
+If none fits (wrong mechanic, too big, not a browser game), build it yourself and don't write SOURCE.json. Never copy code from anywhere else.
+`
+    : ""
+}
+Follow CONTRACT.md exactly. Done = \`npm run selftest\` passes.
+`;
 }

@@ -1,5 +1,16 @@
 # Changelog
 
+## Hand-built game library, baked into the VM image; GitHub fallback (2026-12-13)
+
+- **Why:** OpenAI spend was ~$20 with almost no players. Nearly all of it was Codex building games from scratch (16 builds on the server plus development tests). Games are now built ahead of time instead of per request.
+- **10 hand-built games** in `apps/room/library/`: an arcade engine plus catch, pop (tap targets), dodge, stack, flick, flap, slice, memory and reaction, and a live draw-and-guess. All config-driven, solo and group, checked by `pnpm library:check` (each game's own selftest plus the platform acceptance check) and in headless Chrome at phone size.
+- **Synced at startup** into the library (`lib_<id>`); changed games are re-archived; the old Codex-built seeds are retired.
+- **VM image updates itself:** when the library has games the image lacks, the home server makes a new Luxor snapshot with them (≥30 min apart; after a failure, 6 h) and new chat VMs start from it. Re-themes copy the baked folder instead of uploading an archive. Old snapshots are kept (TODO: Luxor's docs don't say whether VMs made from a snapshot need it; listed in `settings.previous_snapshot_ids`).
+- **Planner** strongly prefers re-theming the closest library game; builds only when nothing is close, and then gives GitHub search keywords.
+- **GitHub fallback:** `GET /search/repositories` (permissive licenses only, small, unarchived JS/TS repos). Candidates go into the build prompt; an adapted game keeps the license file and records its source. Optional `GITHUB_TOKEN` raises the search rate limit.
+- **Faster, cheaper fresh builds:** arcade builds start from the engine and an example game, so Codex writes one file instead of a whole game.
+- Tests: library sync (load, change detection, seed retirement, baked folder names), GitHub filtering, build prompt.
+
 ## One VM per chat, paused when idle, chat credits (2026-12-13)
 
 - **Per-chat VMs:** a chat's first game creates its own sticky Luxor VM. Every game that chat plays is built and served inside it (the previous game is stopped first), on one exposed port, so the chat keeps one URL. One-off VMs remain only for library seeding.

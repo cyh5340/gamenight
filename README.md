@@ -98,14 +98,15 @@ If gate 2 or 3 fails, Codex gets the failure output for one repair attempt. If i
 
 ### The game library (reuse, personalized)
 
-Most "AI-made" games are new themes on a handful of mechanics, so Game Night reuses mechanics and personalizes everything else:
+Most "AI-made" games are new themes on a handful of mechanics, so Game Night reuses mechanics and personalizes everything else.
 
-- Every fresh build that passes the checks is saved to the **library**: its code plus its `game.config.json`, which holds everything a player notices (title, tagline, color palette, emoji cast, every on-screen line, tuning like rounds, speeds and spawn rates). Games must read all of that from the config; the platform check rejects hard-coded titles.
-- On `/play <idea>`, the Linq agent sees the library and picks one of two paths:
-  - **Re-theme:** a saved game's mechanic fits. It writes a new config for this person: their title and colors, characters as emoji, wording in the theme's voice, and difficulty tuned to the request and the player count. It's merged onto the template's own shape, so nothing can break, then restored in a fresh sandbox, re-checked and started. No Codex build.
-  - **Build:** the idea needs a mechanic the library doesn't have. A full Codex build, which then joins the library.
-- A re-theme that fails its checks falls back to a fresh build; a template that fails 3 times is retired.
-- `pnpm seed:library` builds a starter set of 8 mechanics (catch, dodge, whack-a-mole, stacking, flinging, draw-and-guess, memory match, reaction duel). `pnpm seed:library --status` shows the library and the last 24h of token usage.
+- **Hand-built library** (`apps/room/library/`): 10 polished games written and tested ahead of time, no AI at play time. Nine run on a shared **arcade engine** (`_engine/`: lobby, seeded rounds everyone plays at once, live leaderboard, results, selftest), each adding only its mini-game (`public/game.js`): catch, tap targets, dodge, stack, flick-into-a-goal, flap, slice, memory match, reaction duel. The tenth is a live **draw-and-guess** (2+ players). `pnpm library:check` runs every game's selftest plus the platform acceptance check locally.
+- Every game reads everything a player notices from `game.config.json`: title, tagline, palette, emoji cast, every on-screen line, tuning (rounds, speeds, spawn rates…). The platform check rejects hard-coded titles. Tab titles stay `<title> · Game Night`.
+- On `/play <idea>` the Linq agent (one small OpenAI call) sees the library games that fit the chat's size and:
+  - **Re-themes** the closest one, even loosely ("basketball" → flick, "ninja" → slice). It writes a new config for this person (title, colors, characters, wording, difficulty), merged onto the game's own shape so nothing can break. The game is copied from the VM image, re-checked and started. Seconds, ~3k tokens.
+  - Only when **nothing is even close** (snake, tetris, a maze…): it **searches GitHub** for small, permissively licensed (MIT, Apache-2.0, BSD, ISC…) JavaScript/TypeScript games with that mechanic, and a Codex build in the chat's VM adapts one (or builds from scratch if none fits). Arcade builds start from the engine, so Codex only writes the mini-game. The adapted game keeps its license file (`THIRD_PARTY_LICENSE`); the repo and license are recorded from GitHub's data, not the agent's word. Capped by the fresh-build limits and charged to chat credits.
+- Every new game (hand-built, adapted or built) joins the library, and within ~30 min it's **baked into the VM image** (`image.ts`): a new Luxor snapshot with every library game ready to run under `/home/tenki/library/<id>-<hash>/`. Chat VMs created afterwards start with it; older chat VMs get it uploaded when needed.
+- A re-theme that fails its checks falls back to a build (if allowed); a game that fails 3 times is retired. The original Codex-built seeds (mostly single-player designs) are retired in favor of the hand-built games.
 
 ### One VM per chat, paused when idle, paid by chat credits
 

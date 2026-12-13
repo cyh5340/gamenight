@@ -5,6 +5,8 @@ import { config } from "./config";
 import { db, type GameRow, type GroupRow } from "./db";
 import { expireRooms, launchScheduled, reapIdleGames, recoverInFlightGames, settleCredits } from "./games";
 import { sendText } from "./messenger";
+import { syncRepoLibrary } from "./library";
+import { bakeImageIfNeeded, resetImageIfBaseChanged } from "./image";
 
 const TICK_MS = 15_000;
 const NUDGE_CHECK_MS = 10 * 60_000;
@@ -28,6 +30,13 @@ export function startScheduler(): void {
   if (g.__gamenightScheduler) return;
   g.__gamenightScheduler = setInterval(() => void tick(), TICK_MS);
   console.log("[scheduler] started");
+  try {
+    resetImageIfBaseChanged();
+    const lib = syncRepoLibrary();
+    console.log(`[library] synced: ${lib.added.length} added, ${lib.updated.length} updated, ${lib.retired} retired`);
+  } catch (e) {
+    console.error("[library] sync failed", e);
+  }
   void recoverInFlightGames()
     .catch((e) => console.error("[scheduler] recovery failed", e))
     .finally(() => void tick());
@@ -53,6 +62,8 @@ export async function tick(now = Date.now()): Promise<void> {
       lastIdleCheck = now;
       await reapIdleGames(now);
       await settleCredits(now);
+      // New or changed library games go into the VM image (takes minutes; runs on its own).
+      void bakeImageIfNeeded(now);
     }
     if (now - lastNudgeCheck >= NUDGE_CHECK_MS) {
       lastNudgeCheck = now;

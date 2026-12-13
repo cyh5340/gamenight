@@ -186,6 +186,17 @@ function migrate(conn: DatabaseSync): void {
   addGroup("out_of_credit_at", "INTEGER"); // when the balance first hit zero (for the grace period)
   addGroup("credit_notice", "TEXT"); // last balance notice sent: low | empty | deleted
   addGroup("pay_token", "TEXT"); // unguessable id for the chat's credits page
+  // Library: where each game came from, and whether it's baked into the current VM image.
+  const tcols = new Set((conn.prepare("PRAGMA table_info(templates)").all() as { name: string }[]).map((c) => c.name));
+  const addTemplate = (name: string, type: string) => {
+    if (!tcols.has(name)) conn.exec(`ALTER TABLE templates ADD COLUMN ${name} ${type}`);
+  };
+  addTemplate("source", "TEXT NOT NULL DEFAULT 'built'"); // library (hand-built, in the repo) | built (agent, from scratch) | online (agent, adapted from open source)
+  addTemplate("source_url", "TEXT"); // online: the repo it was adapted from
+  addTemplate("license", "TEXT"); // online: that repo's license (SPDX id)
+  addTemplate("archive_hash", "TEXT"); // sha256 of the archive, to spot changed games
+  addTemplate("baked_hash", "TEXT"); // archive_hash that's inside the current VM image (null = not baked)
+  conn.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)");
   const cols = new Set((conn.prepare("PRAGMA table_info(games)").all() as { name: string }[]).map((c) => c.name));
   if (!cols.has("title")) conn.exec("ALTER TABLE games ADD COLUMN title TEXT");
   if (!cols.has("spec_json")) conn.exec("ALTER TABLE games ADD COLUMN spec_json TEXT");
@@ -262,6 +273,19 @@ export interface TemplateRow {
   uses: number;
   failures: number;
   enabled: number;
+  source: "library" | "built" | "online";
+  source_url: string | null;
+  license: string | null;
+  archive_hash: string | null;
+  baked_hash: string | null;
+}
+
+export function getSetting(key: string): string | null {
+  return (db().prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined)?.value ?? null;
+}
+
+export function setSetting(key: string, value: string): void {
+  db().prepare("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").run(key, value, Date.now());
 }
 
 export interface GameRow {
