@@ -121,18 +121,27 @@ await session.writeFile(`${HOME}/deploy-${sha}.tgz`, tarball);
 
 step("Installing and building (a few minutes the first time)");
 const release = `${HOME}/releases/${sha}`;
-await run(
-  session,
-  [
-    `rm -rf ${release} && mkdir -p ${release} ${HOME}/gamenight-data`,
-    `tar -xzf ${HOME}/deploy-${sha}.tgz -C ${release} && rm ${HOME}/deploy-${sha}.tgz`,
-    `cd ${release}`,
-    `pnpm install --frozen-lockfile`,
-    `pnpm --filter @gamenight/home build`,
-    `ln -sfn ${release} ${HOME}/app`,
-  ].join(" && "),
-  { timeoutMs: 900_000 },
-);
+const buildScript = [
+  `rm -rf ${release} && mkdir -p ${release} ${HOME}/gamenight-data`,
+  `tar -xzf ${HOME}/deploy-${sha}.tgz -C ${release} && rm ${HOME}/deploy-${sha}.tgz`,
+  `cd ${release}`,
+  `pnpm install --frozen-lockfile`,
+  `pnpm --filter @gamenight/home build`,
+  `ln -sfn ${release} ${HOME}/app`,
+].join(" && ");
+// Runs detached and is polled with short calls: one multi-minute exec stream can be reset
+// mid-way (seen as ECONNRESET), which used to abort the deploy even though the build was fine.
+const buildLog = `${HOME}/deploy-build.log`;
+const buildExit = `${HOME}/deploy-build.exit`;
+await run(session, `rm -f ${buildExit}; (setsid nohup bash -lc ${sh(`(${buildScript}) > ${buildLog} 2>&1; echo $? > ${buildExit}`)} > /dev/null 2>&1 &)`);
+for (const started = Date.now(); ; ) {
+  if (Date.now() - started > 900_000) throw new Error(`build timed out; see ${buildLog} in the home sandbox`);
+  await new Promise((r) => setTimeout(r, 5000));
+  const code = await run(session, `cat ${buildExit} 2>/dev/null || true`).catch(() => ""); // a dropped poll is fine
+  if (code === "") continue;
+  if (code !== "0") throw new Error(`build failed (exit ${code}):\n${await run(session, `tail -40 ${buildLog}`)}`);
+  break;
+}
 // systemd doesn't load nvm, so bake node's absolute path into the unit (pnpm isn't needed at runtime).
 const nodeBin = await run(session, "dirname \"$(command -v node)\"");
 
