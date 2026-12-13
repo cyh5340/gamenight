@@ -4,7 +4,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { formatResults, GAME_TITLES, type GameKind, type GameSummary } from "@gamenight/shared";
 import { config, newSecret } from "./config";
 import { db, memberHash, tx, utcDay, type GameRow, type GroupRow } from "./db";
-import { sendText, sendTextAndLink } from "./messenger";
+import { chatHeadcount, sendText, sendTextAndLink } from "./messenger";
 import { gameBuilder } from "./agents/luxor-agent";
 import { designGame } from "./agents/linq-agent";
 import { estimateBuildMs, formatEta } from "./eta";
@@ -147,7 +147,8 @@ async function generateAndShare(game: GameRow, opts: { rsvps?: number } = {}): P
     db().prepare("UPDATE games SET status = 'designing', started_at = ?, build_started_at = COALESCE(build_started_at, ?) WHERE id = ?").run(Date.now(), Date.now(), game.id);
     const spec = await designGame({
       idea: game.theme,
-      groupSize: groupSize(chatId),
+      // Real participants from Linq's chat record; members seen talking as a fallback.
+      headcount: (await chatHeadcount(chatId)) ?? Math.max(1, groupSize(chatId)),
       recentTitles: recentTitles(chatId),
       localTime: localTime(Date.now()),
     });

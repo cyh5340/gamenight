@@ -2,8 +2,11 @@
 // the build prompt for the Luxor agent, within the Luxor sandbox's limits. Uses the OpenAI
 // Responses API with a strict JSON schema (structured output).
 //
+// Every built game is visual and interactive: a game that is only text could be played right
+// in the chat, so there is no point building and hosting it.
+//
 // Privacy: it never sees chat history. Its only inputs are what someone typed after /play,
-// rough group size, and titles of this group's recent games (so it doesn't repeat itself).
+// how many people are in the chat, and titles of this group's recent games.
 
 import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
@@ -12,15 +15,19 @@ import { SANDBOX_LIMITS } from "./contract";
 
 export const GameSpecSchema = z.object({
   style: z
-    .enum(["social", "arcade"])
-    .describe("social = type/vote/guess/bluff rounds; arcade = visual canvas mini-game everyone plays at once with a live shared leaderboard"),
+    .enum(["arcade", "party"])
+    .describe("arcade = canvas action mini-game everyone plays at once with a live leaderboard; party = round-based visual game (draw-and-guess with tap choices, memory, spot-it, reaction duels)"),
+  playerCount: z
+    .number()
+    .int()
+    .describe("How many people this game is designed for: the number the request asks for, otherwise the chat headcount. 1 = solo."),
   title: z.string().describe("Catchy game name, max 40 characters"),
   tagline: z.string().describe("One playful sentence for the group chat teaser, max 120 characters, no links"),
   theme: z.string().nullable().describe("Short theme/topic shown in the game, or null"),
   buildPrompt: z
     .string()
     .describe(
-      "Complete game design for the coding agent: premise, player count, phases and screens, exactly what players type/tap, scoring, timers, how hidden info is revealed, end-of-game awards, and tone. Concrete enough to build without asking questions.",
+      "Complete game design for the coding agent: premise, player count, phases and screens, exactly what players tap/drag/draw, what is drawn on the canvas, scoring, timers, end-of-game awards, and tone. Concrete enough to build without asking questions.",
     ),
   estMinutes: z.number().int().describe("Expected play time in minutes, 5-20"),
 });
@@ -29,26 +36,33 @@ export type GameSpec = z.infer<typeof GameSpecSchema>;
 export interface DesignInput {
   /** What the person typed after /play (may be empty). */
   idea: string | null;
-  /** Members we've seen talk in this chat (a rough player count). */
-  groupSize: number;
+  /** People in the chat, not counting the bot (1 for a 1:1 chat). */
+  headcount: number;
   /** Titles of this group's last few games, newest first. */
   recentTitles: string[];
   /** Local time description, e.g. "Friday 9:12 PM". */
   localTime: string;
 }
 
-const SYSTEM = `You are the game designer for Game Night, a bot that lives in iMessage group chats of friends. When someone types /play, you decide which live multiplayer party game this group should play right now and write the brief for a coding agent that builds it from scratch in a few minutes.
+const SYSTEM = `You are the game designer for Game Night, a bot that lives in iMessage chats. When someone types /play, you decide which game they should play right now and write the brief for a coding agent that builds it from scratch in a few minutes, as a web game opened from a link.
+
+Every game must be VISUAL and INTERACTIVE: something you play by tapping, dragging, swiping or drawing on a <canvas>, with things moving on screen. Never a text game: no typing answers, no reading paragraphs, no trivia/word/quiz/voting-on-sentences games. (Text games are played directly in the chat, not built.) Typing is allowed only for a display name or, rarely, a single word.
 
 Pick one of two styles:
-- SOCIAL: the fun comes from the friends themselves (guessing each other, voting on each other, writing funny answers, bluffing, ranking). Lobby, a few rounds of answer/vote/reveal, results with playful awards. 5-20 minutes.
-- ARCADE: a visual, touch-first <canvas> mini-game (dodge, catch, tap, aim, stack, swipe...) drawn with shapes and emoji, that EVERYONE plays at the same time on their own phone. Each round is 20-60 seconds; a live shared leaderboard shows everyone's progress during the round; 3-5 rounds (escalating difficulty or a twist each round), then results with playful awards. Make it ridiculous and themed (e.g. "dodge the falling fruitcakes", "feed the pigeon before it steals your fries").
+- ARCADE: a touch-first canvas action mini-game (dodge, catch, tap, aim, stack, swipe, steer...) drawn with shapes and emoji. With several players, everyone plays at the same time on their own phone and a live shared leaderboard shows everyone's progress. Rounds of 20-60 seconds, 3-5 rounds with escalating difficulty or a twist, then results with playful awards.
+- PARTY: a round-based visual game where players affect each other: draw-and-guess where guessers tap one of several options, memory or spot-the-difference races, reaction-time duels, pixel-reveal guessing, "tap when it matches", a shared canvas puzzle. Show everyone's actions as they happen, then a reveal and scores each round.
 
-How to choose:
-- A request for something you'd play with your thumbs, or just a noun/odd idea ("pigeon", "haunted toaster", "snowball fight") -> usually ARCADE.
-- A request about the group, opinions, stories, trivia, guessing or wordplay -> SOCIAL.
+Who's playing:
+- The request says how many people are in the chat (not counting the bot). Design for exactly that many players unless the request asks for a specific number (e.g. "for 4 people") - then use that. Put the number in playerCount.
+- playerCount 1 means SOLO (a 1:1 text with the bot): no lobby wait, no "waiting for players", the player taps Start and plays. Use levels, targets, a timer or a personal best instead of opponents, and still end with a score and a fun rating. Usually ARCADE.
+- For 2+ players, the game starts when the host taps Start, and it must work with exactly that many players. If extra people open the link it should still work for them.
+
+How to choose a style:
+- A noun or odd idea ("pigeon", "haunted toaster", "snowball fight") or anything you'd play with your thumbs -> usually ARCADE.
+- Something about the group interacting, guessing each other, or drawing -> PARTY.
 - No request: alternate with the group's recent games so it stays fresh; vary the mechanic, not just the theme.
 
-Always: friendly and inclusive, the results give the group chat something to talk about, and content comes from the game itself or what players type into it, never from chat history.
+Always: friendly and inclusive, ridiculous and themed, the results give the chat something to talk about, and content comes from the game itself, never from chat history.
 
 It must fit these platform limits (the game runs in a Luxor sandbox):
 ${SANDBOX_LIMITS}
@@ -68,7 +82,7 @@ export async function designGame(input: DesignInput): Promise<GameSpec> {
 
   const request = [
     `Request: ${input.idea ? `"${input.idea}"` : "(no idea given: surprise them)"}`,
-    `Group size: about ${Math.max(3, input.groupSize)} people`,
+    `People in this chat (not counting the bot): ${input.headcount}${input.headcount === 1 ? " (a 1:1 chat, so a SOLO game unless the request names a player count)" : ""}`,
     `Recent games: ${input.recentTitles.length ? input.recentTitles.join("; ") : "none yet"}`,
     `Local time: ${input.localTime}`,
   ].join("\n");
@@ -81,13 +95,19 @@ export async function designGame(input: DesignInput): Promise<GameSpec> {
   });
   const spec = response.output_parsed;
   if (!spec) throw new Error(`No game design returned (status=${response.status})`);
-  return { ...spec, title: spec.title.slice(0, 40), tagline: spec.tagline.slice(0, 120) };
+  return {
+    ...spec,
+    playerCount: Math.min(16, Math.max(1, spec.playerCount)),
+    title: spec.title.slice(0, 40),
+    tagline: spec.tagline.slice(0, 120),
+  };
 }
 
 /** No API key (local dev / fake chat): a canned spec so the whole flow still runs. */
 function devSpec(input: DesignInput): GameSpec {
   return {
-    style: "social",
+    style: "party",
+    playerCount: Math.max(1, input.headcount),
     title: "Who Said It?",
     tagline: "Write anonymous hot takes, then guess who wrote what.",
     theme: input.idea || "Holiday hot take",

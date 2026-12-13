@@ -97,3 +97,18 @@ export async function sendOptOutConfirmation(chatId: string): Promise<void> {
     { overrideOptout: true },
   );
 }
+
+/**
+ * People in the chat, not counting the bot: active participants from Linq's chat record
+ * (`handles`, minus `is_me`, minus anyone who left). 1:1 chats are 1. Null if Linq can't say.
+ */
+export async function chatHeadcount(chatId: string): Promise<number | null> {
+  try {
+    const chat = await linq().chats.retrieve(chatId);
+    const people = chat.handles.filter((h) => !h.is_me && !h.left_at && (h.status ?? "active") === "active");
+    return Math.max(1, people.length);
+  } catch (e) {
+    console.warn(`[messenger] couldn't read participants for ${chatId}`, (e as Error).message);
+    return null;
+  }
+}

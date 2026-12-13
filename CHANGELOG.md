@@ -1,5 +1,12 @@
 # Changelog
 
+## Visual-only games + real headcount (2026-12-13)
+
+- Every built game is now visual and interactive (canvas: tap, drag, swipe, draw). A text-only game could be played in the chat directly, so it isn't built. The styles are **arcade** and **party** (draw-and-guess with tap choices, memory/spot-it races, reaction duels). Text-flavored requests get a visual version ("trivia about 90s movies" → an arcade game; "guess who wrote each line" → a drawing game).
+- Player count = people in the chat, from Linq's participant list (`chats.retrieve` handles, minus the bot and anyone who left), unless the request names a number. It used to be `max(3, people seen talking)`, so 1:1 texts got 3-player designs. Solo games start immediately, with no lobby wait.
+- Contract: 1–16 players sized to the chat; solo rules; the selftest uses the planned bot count (solo: 1 and 3). The platform presence check still uses 3 test players.
+- Verified: all 5 real chats are 1:1 and count as 1. Live designer tests covered solo, explicit "for 4 people", 4- and 5-person groups. A real solo build ("Snowball Blitz") passed both gates on Luxor in 4.4 min.
+
 ## Arcade games (2026-12-13)
 
 - Generated games were text-only because the build rules banned "twitch/physics/60fps" games and the designer only described social games. Compared with teammate jk118's `main` (single-file canvas games, single-player), that rule was too broad. Visual games are fine in a Luxor sandbox as long as players don't share a physics world in real time.

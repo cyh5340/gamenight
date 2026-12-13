@@ -25,7 +25,11 @@ Built for **Merry Shipmas (NERDCONF)** on [Linq](https://docs.linqapp.com/channe
 
 ## Using it
 
-Games come in two styles, and the designer picks one from your request: **social** (type, vote, guess, bluff, then a reveal) or **arcade** (a visual tap/dodge/catch mini-game everyone plays at the same time on their own phone, with a live shared leaderboard). `/play pigeon` will likely be arcade; `/play how well do we know each other` will be social.
+Every game is **visual and interactive**: you play by tapping, dragging, swiping or drawing on the screen. Text-only games aren't built, because those could be played right in the chat. There are two styles, and the designer picks one from your request:
+- **Arcade:** a tap/dodge/catch mini-game. With friends, everyone plays at the same time on their own phone with a live shared leaderboard.
+- **Party:** round-based visual play where players affect each other, like draw-and-guess, memory or spot-it races, and reaction duels.
+
+**Player count = the people in the chat**, read from Linq's participant list: a 1:1 text gets a **solo** game, a group of 5 gets a 5-player game. Ask for a number to override it (`/play a game for 4 people`).
 
 Text the bot's number. In a **1:1 chat**, `play` on its own works. In a **group chat**, use the slash commands (plain chatter is ignored, so the bot never hijacks a conversation).
 
@@ -79,14 +83,14 @@ sequenceDiagram
 |---|---|---|
 | Code | [`apps/home/src/lib/agents/linq-agent.ts`](apps/home/src/lib/agents/linq-agent.ts) | [`apps/home/src/lib/agents/luxor-agent.ts`](apps/home/src/lib/agents/luxor-agent.ts) |
 | Model | OpenAI Responses API with a strict JSON schema (`LLM_MODEL`, default `gpt-5.5`) | OpenAI Codex CLI (`codex exec`), preinstalled on Luxor's base image |
-| Decides | Style (social / arcade), title, rules, screens, scoring | All the code, on top of the starter kit |
-| Input | Only the text after `/play`, group size, and recent game titles. Never chat history. | The design: title, rules, screens, scoring |
-| Output | `{ style, title, tagline, theme, buildPrompt, estMinutes }` | A public URL for a running, tested game |
+| Decides | Style (arcade / party), player count, title, rules, screens, scoring | All the code, on top of the starter kit |
+| Input | Only the text after `/play`, the chat's headcount (from Linq's participant list), and recent game titles. Never chat history. | The design: title, rules, screens, scoring |
+| Output | `{ style, playerCount, title, tagline, theme, buildPrompt, estMinutes }` | A public URL for a running, tested game |
 
 ### Every game must pass three gates before a link is sent
 
-1. **Build rules** ([`contract.ts`](apps/home/src/lib/agents/contract.ts)): what fits a Luxor sandbox (one process, one port, 3–16 players on phones, no outside internet at runtime, ~4h lifetime; social rounds or arcade games where each phone runs its own canvas and only sends scores, never a shared real-time physics world), plus the plumbing Game Night needs (join key, reconnect to the same seat, results callback). Codex builds on a starter kit ([`apps/room/kit`](apps/room/kit)) that already has that plumbing.
-2. **Self-test:** a script Codex writes in which 3+ bot players finish a full game over real sockets.
+1. **Build rules** ([`contract.ts`](apps/home/src/lib/agents/contract.ts)): what fits a Luxor sandbox (one process, one port, 1–16 players on phones sized to the chat, no outside internet at runtime, ~4h lifetime). Games are canvas-based and visual, never text games; each phone runs its own animation and only sends scores and actions, never a shared real-time physics world, plus the plumbing Game Night needs (join key, reconnect to the same seat, results callback). Codex builds on a starter kit ([`apps/room/kit`](apps/room/kit)) that already has that plumbing.
+2. **Self-test:** a script Codex writes in which bot players (as many as planned; for solo games, 1 and also 3) finish a full game over real sockets.
 3. **Platform multiplayer check:** written fresh into the sandbox at check time, so Codex can't edit it. Three players join with different tokens and each must see all three names; a wrong room key must be refused.
 
 If gate 2 or 3 fails, Codex gets the failure output for one repair attempt. If it fails again, the chat gets *"😵 The game I was building fell apart"* instead of a broken link.
