@@ -3,7 +3,7 @@
 
 import { config } from "./config";
 import { db, type GameRow, type GroupRow } from "./db";
-import { expireRooms, launchScheduled } from "./games";
+import { expireRooms, launchScheduled, recoverInFlightGames } from "./games";
 import { sendText } from "./messenger";
 
 const TICK_MS = 15_000;
@@ -26,7 +26,9 @@ export function startScheduler(): void {
   if (g.__gamenightScheduler) return;
   g.__gamenightScheduler = setInterval(() => void tick(), TICK_MS);
   console.log("[scheduler] started");
-  void tick();
+  void recoverInFlightGames()
+    .catch((e) => console.error("[scheduler] recovery failed", e))
+    .finally(() => void tick());
 }
 
 export async function tick(now = Date.now()): Promise<void> {

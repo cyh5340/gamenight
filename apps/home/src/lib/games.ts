@@ -10,7 +10,10 @@ import { designGame } from "./agents/linq-agent";
 import { estimateBuildMs, formatEta } from "./eta";
 import { formatWhen } from "./when";
 
-const BUILD_STALE_MS = 30 * 60_000;
+/** Build cap (12 min) + tests + deploy, with margin. Past this a build is presumed dead. */
+const BUILD_STALE_MS = 20 * 60_000;
+/** On restart, in-flight builds younger than this are resumed; older ones get an apology. */
+const RESUME_WINDOW_MS = 60 * 60_000;
 
 export function gameLink(slug: string): string {
   return `${config.publicUrl}/g/${slug}`;
@@ -323,10 +326,15 @@ export async function expireRooms(now = Date.now()): Promise<void> {
   const stale = db()
     .prepare(`SELECT * FROM games WHERE status = 'live' AND COALESCE(started_at, created_at) < ?`)
     .all(now - config.roomMaxDurationMs) as unknown as GameRow[];
-  // A build that's been running this long died (e.g. server restart mid-build).
-  db()
-    .prepare(`UPDATE games SET status = 'failed', error = 'build timed out' WHERE status IN ('designing','building') AND COALESCE(started_at, created_at) < ?`)
-    .run(now - BUILD_STALE_MS);
+  // A build running this long is hung: fail it, clean up, and tell the chat.
+  const hung = db()
+    .prepare(`SELECT * FROM games WHERE status IN ('designing','building') AND COALESCE(started_at, created_at) < ?`)
+    .all(now - BUILD_STALE_MS) as unknown as GameRow[];
+  for (const game of hung) {
+    db().prepare("UPDATE games SET status = 'failed', error = 'build timed out' WHERE id = ?").run(game.id);
+    await destroyRoom(game.id);
+    await sendText(game.group_id, "😵 That game was taking way too long to build, so I scrapped it. Try /play again?");
+  }
   for (const game of stale) {
     db().prepare("UPDATE games SET status = 'expired', ended_at = ? WHERE id = ?").run(now, game.id);
     await destroyRoom(game.id);
@@ -373,3 +381,27 @@ export function latestGameSlug(chatId: string): string | null {
 }
 
 export { IN_FLIGHT };
+
+/**
+ * Builds run inside the server process, so a restart (e.g. a deploy) kills them mid-flight.
+ * Called once at startup: resume recent in-flight games from the top (cleaning up any
+ * half-built sandbox) so players still get their link; apologize for very old ones.
+ */
+export async function recoverInFlightGames(now = Date.now()): Promise<void> {
+  const inFlight = db()
+    .prepare(`SELECT * FROM games WHERE status IN ('designing','building') ORDER BY created_at`)
+    .all() as unknown as GameRow[];
+  for (const game of inFlight) {
+    await destroyRoom(game.id);
+    db().prepare("UPDATE games SET provider = NULL, provider_ref = NULL, room_url = NULL WHERE id = ?").run(game.id);
+    if (now - (game.build_started_at ?? game.created_at) > RESUME_WINDOW_MS) {
+      db().prepare("UPDATE games SET status = 'failed', error = 'interrupted by restart' WHERE id = ?").run(game.id);
+      await sendText(game.group_id, "😵 Sorry, my server restarted while building your game. Text /play to get a fresh one!");
+      continue;
+    }
+    console.log(`[games] resuming interrupted build ${game.id}`);
+    // Restart the clock so the ETA stats and stuck-build timer measure this attempt.
+    db().prepare("UPDATE games SET status = 'designing', build_started_at = ?, started_at = ? WHERE id = ?").run(now, now, game.id);
+    void generateAndShare(getGame(game.id)!);
+  }
+}

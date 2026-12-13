@@ -55,7 +55,8 @@ const MODEL = process.env.LLM_MODEL || "gpt-5.5";
 export async function designGame(input: DesignInput): Promise<GameSpec> {
   const apiKey = process.env.LLM_API_KEY || process.env.OPENAI_API_KEY;
   if (!apiKey) return devSpec(input);
-  client ??= new OpenAI({ apiKey, baseURL: process.env.LLM_BASE_URL || undefined });
+  // A hung request must never leave a game stuck in "designing".
+  client ??= new OpenAI({ apiKey, baseURL: process.env.LLM_BASE_URL || undefined, timeout: 120_000, maxRetries: 1 });
 
   const request = [
     `Request: ${input.idea ? `"${input.idea}"` : "(no idea given: surprise them)"}`,

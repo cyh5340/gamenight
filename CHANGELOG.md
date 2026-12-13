@@ -1,5 +1,12 @@
 # Changelog
 
+## Restart-safe builds (2026-12-13)
+
+- Bug: deploying (which restarts the home server) killed in-flight builds, leaving games stuck in `designing`; `/play` then answered "still cooking" for up to 30 min. Found on a real tester's chat.
+- On startup the server now resumes in-flight builds (cleaning up any half-built sandbox) so players still get their link, and apologizes for ones older than an hour.
+- Builds stuck past 20 min are failed, cleaned up, and the chat is told to `/play` again (previously silent, after 30 min).
+- OpenAI design call: 120s timeout, 1 retry.
+
 ## /stop and /new (2026-12-12)
 
 - `/stop` (also "stop game", "end game") ends the current game in any state: mid-design (no sandbox is ever made), mid-build (the sandbox ID is reported as soon as it's created, so it's closed immediately and no link or failure message is posted), or live (the sandbox is terminated). `/new [idea]` (also "new game") stops the current game and starts a fresh one. Exact `STOP` remains Linq's opt-out keyword.
