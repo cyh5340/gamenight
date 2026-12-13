@@ -24,7 +24,14 @@ function files(dir: string): string[] {
 }
 
 const sandbox = new LuxorSandbox();
-const session = await sandbox.createAndWait({ name: "gamenight-builder-base", maxDurationMs: 60 * 60_000, tags: ["gamenight", "builder-base"] });
+// Snapshots restore at the size they were taken at, so take it at the game sandbox size.
+const session = await sandbox.createAndWait({
+  name: "gamenight-builder-base",
+  maxDurationMs: 60 * 60_000,
+  tags: ["gamenight", "builder-base"],
+  cpuCores: Number(process.env.GAME_CPU || 1),
+  memoryMb: Number(process.env.GAME_MEMORY_MB || 2048),
+});
 console.log(`session ${session.id}`);
 try {
   for (const f of files(KIT_SRC)) {

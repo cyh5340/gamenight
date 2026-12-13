@@ -152,7 +152,7 @@ async function generateAndShare(game: GameRow, opts: { rsvps?: number } = {}): P
       recentTitles: recentTitles(chatId),
       localTime: localTime(Date.now()),
     });
-    db().prepare("UPDATE games SET title = ?, spec_json = ? WHERE id = ?").run(spec.title, JSON.stringify(spec), game.id);
+    db().prepare("UPDATE games SET title = ?, spec_json = ?, design_tokens = ? WHERE id = ?").run(spec.title, JSON.stringify(spec), spec.tokens ?? null, game.id);
     if (stopped()) return;
 
     // 2. Luxor agent builds, tests and deploys it.
@@ -173,8 +173,8 @@ async function generateAndShare(game: GameRow, opts: { rsvps?: number } = {}): P
       (stage, detail) => console.log(`[games] ${game.id} ${stage}${detail ? `: ${detail}` : ""}`),
     );
     const went = db()
-      .prepare("UPDATE games SET status = 'live', provider = ?, provider_ref = ?, room_url = ?, started_at = ?, ready_at = ? WHERE id = ? AND status = 'building'")
-      .run(built.provider, built.ref, built.url, Date.now(), Date.now(), game.id);
+      .prepare("UPDATE games SET status = 'live', provider = ?, provider_ref = ?, room_url = ?, started_at = ?, ready_at = ?, last_active_at = ?, build_tokens = ? WHERE id = ? AND status = 'building'")
+      .run(built.provider, built.ref, built.url, Date.now(), Date.now(), Date.now(), built.buildTokens ?? null, game.id);
     if (Number(went.changes) === 0) {
       // Stopped while building: don't post a link, just tear the new sandbox down.
       await builder.destroy(built.ref).catch(() => {});
@@ -205,6 +205,30 @@ export async function stopActiveGame(chatId: string): Promise<boolean> {
   return true;
 }
 
+/**
+ * Spend and capacity guards, checked before any AI work. Returns the reply to send instead
+ * of building, or null if this build may go ahead.
+ */
+export function buildLimitReason(chatId: string | null, now = Date.now()): string | null {
+  const day = now - 24 * 60 * 60 * 1000;
+  const count = (sql: string, ...args: (string | number)[]) => (db().prepare(sql).get(...args) as { n: number }).n;
+  const building = count(`SELECT COUNT(*) n FROM games WHERE status IN ('designing','building')`);
+  if (building >= config.limits.maxConcurrentBuilds) {
+    return "🧑‍🍳 Lots of games cooking right now! Try again in a few minutes.";
+  }
+  const today = count(`SELECT COUNT(*) n FROM games WHERE build_started_at > ?`, day);
+  if (today >= config.limits.dailyBuildCap) {
+    return "🎄 Game Night is at capacity for today. Try again tomorrow!";
+  }
+  if (chatId) {
+    const mine = count(`SELECT COUNT(*) n FROM games WHERE group_id = ? AND build_started_at > ?`, chatId, day);
+    if (mine >= config.limits.perChatPerDay) {
+      return `🙈 That's ${config.limits.perChatPerDay} new games today, the daily max. Back tomorrow with fresh ones!`;
+    }
+  }
+  return null;
+}
+
 export async function startGameNow(chatId: string, idea: string | null): Promise<void> {
   // Check + insert in one synchronous block so two quick /play messages make one game.
   const existing = activeGame(chatId);
@@ -214,6 +238,11 @@ export async function startGameNow(chatId: string, idea: string | null): Promise
     } else {
       await sendText(chatId, "Still cooking the last one, hang tight 🧑‍🍳 (/stop to cancel it, /new to start over)");
     }
+    return;
+  }
+  const limited = buildLimitReason(chatId);
+  if (limited) {
+    await sendText(chatId, limited);
     return;
   }
   const scheduled = scheduledGame(chatId);
@@ -271,6 +300,12 @@ export async function launchScheduled(game: GameRow): Promise<void> {
   const group = getGroup(game.group_id);
   if (!group || group.opted_out) {
     db().prepare("UPDATE games SET status = 'canceled' WHERE id = ?").run(game.id);
+    return;
+  }
+  const limited = buildLimitReason(null);
+  if (limited) {
+    db().prepare("UPDATE games SET status = 'canceled', error = 'capacity' WHERE id = ?").run(game.id);
+    await sendText(game.group_id, limited);
     return;
   }
   db().prepare("UPDATE games SET build_started_at = ? WHERE id = ?").run(Date.now(), game.id);
@@ -412,4 +447,33 @@ export async function recoverInFlightGames(now = Date.now()): Promise<void> {
     db().prepare("UPDATE games SET status = 'designing', build_started_at = ?, started_at = ? WHERE id = ?").run(now, now, game.id);
     void generateAndShare(getGame(game.id)!);
   }
+}
+
+/**
+ * Abandoned games are the biggest Luxor cost. Every minute, ask each live game how many
+ * sockets are connected (/healthz, enforced by the platform check) and shut down any that
+ * have had nobody for GAME_IDLE_MS. Unreachable counts as nobody.
+ */
+export async function reapIdleGames(now = Date.now()): Promise<void> {
+  const live = db().prepare(`SELECT * FROM games WHERE status = 'live' AND room_url IS NOT NULL`).all() as unknown as GameRow[];
+  await Promise.all(
+    live.map(async (game) => {
+      let connected = 0;
+      try {
+        const res = await fetch(`${game.room_url}/healthz`, { signal: AbortSignal.timeout(5000) });
+        connected = Number(((await res.json()) as { connected?: number }).connected ?? 0);
+      } catch {
+        /* unreachable: treat as idle */
+      }
+      if (connected > 0) {
+        db().prepare("UPDATE games SET last_active_at = ? WHERE id = ?").run(now, game.id);
+        return;
+      }
+      const since = game.last_active_at ?? game.ready_at ?? game.started_at ?? game.created_at;
+      if (now - since < config.gameIdleMs) return;
+      console.log(`[games] ${game.id} idle for ${Math.round((now - since) / 60000)} min, shutting down`);
+      db().prepare("UPDATE games SET status = 'expired', ended_at = ?, error = 'idle' WHERE id = ? AND status = 'live'").run(now, game.id);
+      await destroyRoom(game.id);
+    }),
+  );
 }

@@ -148,6 +148,10 @@ function migrate(conn: DatabaseSync): void {
   // Build timing, for "ready in about N min" estimates.
   if (!cols.has("build_started_at")) conn.exec("ALTER TABLE games ADD COLUMN build_started_at INTEGER");
   if (!cols.has("ready_at")) conn.exec("ALTER TABLE games ADD COLUMN ready_at INTEGER");
+  // Cost + idle tracking.
+  if (!cols.has("last_active_at")) conn.exec("ALTER TABLE games ADD COLUMN last_active_at INTEGER");
+  if (!cols.has("design_tokens")) conn.exec("ALTER TABLE games ADD COLUMN design_tokens INTEGER");
+  if (!cols.has("build_tokens")) conn.exec("ALTER TABLE games ADD COLUMN build_tokens INTEGER");
 }
 
 export function tx<T>(fn: () => T): T {
@@ -199,6 +203,9 @@ export interface GameRow {
   spec_json: string | null;
   build_started_at: number | null;
   ready_at: number | null;
+  last_active_at: number | null;
+  design_tokens: number | null;
+  build_tokens: number | null;
   scheduled_for: number | null;
   rsvp_message_id: string | null;
   room_secret_hash: string | null;

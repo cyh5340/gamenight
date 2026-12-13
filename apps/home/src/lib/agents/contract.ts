@@ -32,7 +32,7 @@ ${SANDBOX_LIMITS}
 1. \`npm start\` runs the server: plain Node.js (ESM, no build step, no TypeScript). Listen on 0.0.0.0:$PORT (default ${GAME_PORT}).
 2. Serve the client from the same server with RELATIVE URLs only (the public hostname is unknown at build time). Use the Socket.IO client the server already serves at /socket.io/socket.io.js. No CDN links, no external fonts or images (emoji and CSS are fine).
 3. Use only the packages already in node_modules (express, socket.io). Don't npm install anything.
-4. GET /healthz returns 200 JSON {"ok":true} (starter already does).
+4. GET /healthz returns 200 JSON {"ok":true,"connected":<number of connected sockets>} (starter already does; the platform uses it to shut down games nobody is playing, so keep it exactly).
 5. Join key: socket handshake must carry auth.k === process.env.ROOM_KEY when ROOM_KEY is set (starter already enforces it; the client reads ?k= from the URL and keeps it in localStorage).
 6. Identity: each phone keeps a random token in localStorage (use crypto.getRandomValues, NOT crypto.randomUUID, which fails on plain http). Reconnecting with the same token gets the same seat, score, and the full current state. Handle phones going to the background (reconnect on visibilitychange).
 7. Server-authoritative: all state and timers live on the server; clients only render the state for their player and send actions. One idle player must never block a round (server timers auto-advance). Never send hidden info (e.g. secret answers, who wrote what) to clients before the reveal.
@@ -110,12 +110,14 @@ for (;;) {
   if (Date.now() > deadline) fail("players don't all see each other. Latest states: " + JSON.stringify(ps.map((p) => ({ player: p.name, players: p.latest && p.latest.players }))).slice(0, 1500));
   await new Promise((r) => setTimeout(r, 200));
 }
+const health = await (await fetch(url + "/healthz")).json().catch(() => null);
+if (!health || health.ok !== true || typeof health.connected !== "number" || health.connected < 3) fail("/healthz must return {ok:true, connected:<sockets>}; got " + JSON.stringify(health));
 const bad = io(url, { auth: { k: "wrong-key" }, transports: ["polling"], forceNew: true });
 await new Promise((resolve) => {
   bad.on("connect", () => fail("a socket with the wrong room key was accepted"));
   bad.on("connect_error", () => resolve());
   setTimeout(resolve, 3000);
 });
-console.log("ACCEPTANCE PASS: 3 players see each other; wrong key refused");
+console.log("ACCEPTANCE PASS: 3 players see each other; healthz reports connections; wrong key refused");
 clearTimeout(timer); for (const p of ps) p.socket.close(); bad.close(); server.kill(); process.exit(0);
 `;

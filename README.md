@@ -196,7 +196,7 @@ pnpm typecheck
 | Stop a game as a player | text `/stop` |
 | Check the server is up | `curl $PUBLIC_URL/api/health` → `{"ok":true,"sha":"<deployed commit>"}` |
 
-**Costs** at Luxor list price: the home sandbox is ~$2/day. Each game sandbox (2 vCPU / 4 GB) is ~$0.17/hour and is terminated when results arrive, on `/stop`, or after 4 hours at most. OpenAI usage per build isn't capped by Codex; each Codex run is limited to 12 minutes instead (24 with the repair pass).
+**Costs and guards.** At Luxor list price the home sandbox is ~$2/day. Each game sandbox (1 vCPU / 2 GB) is ~$0.08/hour and is shut down when results arrive, on `/stop`, after **10 minutes with nobody connected** (the home server polls each game's `/healthz`), or after 2 hours at most. A measured build used ~2.7k tokens to design and ~48k tokens for Codex to build; each Codex run is also limited to 12 minutes (24 with the repair pass). Spend is capped by `CHAT_BUILDS_PER_DAY` (default 5 per chat), `MAX_CONCURRENT_BUILDS` (8) and `DAILY_BUILD_CAP` (150 per 24h). Over a limit, the bot replies with a friendly message instead of building. Every game's design and build token counts are stored in the `games` table.
 
 ---
 
@@ -214,7 +214,8 @@ pnpm typecheck
 
 - **Deploying home interrupts builds in progress.** They resume automatically after the restart, but those players wait a few extra minutes.
 - **Multiplayer is guaranteed at the lobby level** (the platform check). Whether the rounds themselves are fully interactive relies on Codex's own self-test.
-- **No per-build spend cap** for Codex (the CLI has no such flag); the 12-minute timeout per Codex run is the backstop.
+- **No per-build token cap** for Codex (the CLI has no such flag); the 12-minute timeout per Codex run and the daily build caps are the backstops.
+- **Linq lines:** Linq warns that a line starting ~50+ new conversations a day can be flagged. A public launch on a single number needs more lines from Linq.
 - Codex first tries a WebSocket connection, which Luxor's key-injection proxy doesn't support, then falls back to HTTPS (~7s).
 
 See [CHANGELOG.md](CHANGELOG.md) for the full history.

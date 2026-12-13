@@ -1,5 +1,13 @@
 # Changelog
 
+## Cost guards for a public launch (2026-12-13)
+
+- **Idle shutdown:** the starter's `/healthz` reports `connected` sockets (enforced by the platform check). The home server polls every live game each minute and shuts down games with nobody connected for 10 min (`GAME_IDLE_MS`). Abandoned games used to bill until the 4h limit.
+- **Smaller, shorter games:** game sandboxes are 1 vCPU / 2 GB (were 2 / 4), and the max lifetime is 2h (was 4h). Luxor restores snapshots at their original size, so the builder snapshot is now taken at the game size. A measured build on the small size took 3.6 min, the same as before.
+- **Spend limits:** per chat per day (5), concurrent builds (8), total per day (150), all configurable. Over a limit, the bot replies kindly instead of building. Scheduled game nights obey the global limits.
+- **Cost tracking:** design and Codex token counts are stored per game (Codex output now goes to a log file; we read its tail so "tokens used" is never truncated). First measurement: ~2.7k design tokens, ~47.6k Codex tokens per game.
+- Tests for the limits and the idle shutdown (fake game server).
+
 ## Visual-only games + real headcount (2026-12-13)
 
 - Every built game is now visual and interactive (canvas: tap, drag, swipe, draw). A text-only game could be played in the chat directly, so it isn't built. The styles are **arcade** and **party** (draw-and-guess with tap choices, memory/spot-it races, reaction duels). Text-flavored requests get a visual version ("trivia about 90s movies" → an arcade game; "guess who wrote each line" → a drawing game).

@@ -3,7 +3,7 @@
 
 import { config } from "./config";
 import { db, type GameRow, type GroupRow } from "./db";
-import { expireRooms, launchScheduled, recoverInFlightGames } from "./games";
+import { expireRooms, launchScheduled, reapIdleGames, recoverInFlightGames } from "./games";
 import { sendText } from "./messenger";
 
 const TICK_MS = 15_000;
@@ -20,6 +20,8 @@ type GlobalWithScheduler = typeof globalThis & { __gamenightScheduler?: NodeJS.T
 
 let running = false;
 let lastNudgeCheck = 0;
+let lastIdleCheck = 0;
+const IDLE_CHECK_MS = 60_000;
 
 export function startScheduler(): void {
   const g = globalThis as GlobalWithScheduler;
@@ -47,6 +49,10 @@ export async function tick(now = Date.now()): Promise<void> {
       await launchScheduled(game);
     }
     await expireRooms(now);
+    if (now - lastIdleCheck >= IDLE_CHECK_MS) {
+      lastIdleCheck = now;
+      await reapIdleGames(now);
+    }
     if (now - lastNudgeCheck >= NUDGE_CHECK_MS) {
       lastNudgeCheck = now;
       await nudgeQuietGroups(now);

@@ -26,7 +26,8 @@ export const io = new Server(http, {
   maxHttpBufferSize: 16_000,
 });
 
-app.get("/healthz", (_req, res) => res.json({ ok: true }));
+// The platform polls this to shut down games nobody is playing. Keep it exactly.
+app.get("/healthz", (_req, res) => res.json({ ok: true, connected: io.engine.clientsCount }));
 app.use(express.static(join(here, "public"), { index: "index.html" }));
 
 // Join key from the /g/:slug redirect (?k=...). Clients pass it as socket auth.

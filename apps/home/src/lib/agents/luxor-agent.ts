@@ -27,6 +27,8 @@ export interface BuiltGame {
   /** Public URL players open (preview URL from exposePort, or a LAN URL locally). */
   url: string;
   provider: "luxor" | "local";
+  /** OpenAI tokens Codex reported across the build (and repair) runs. */
+  buildTokens?: number;
 }
 
 export type Progress = (stage: "building" | "testing" | "deploying", detail?: string) => void;
@@ -89,8 +91,9 @@ class LuxorGameBuilder implements GameBuilder {
       name: `gamenight-${ctx.roomId}`,
       snapshotId,
       maxDurationMs: config.roomMaxDurationMs,
-      cpuCores: 2,
-      memoryMb: 4096,
+      // Small on purpose: Codex mostly waits on the API, and the game is one light Node process.
+      cpuCores: config.gameCpu,
+      memoryMb: config.gameMemoryMb,
       tags: ["gamenight", "room"],
       metadata: { roomId: ctx.roomId },
       // Transparent injection: the VM only ever sees the placeholder secrets://OPENAI_API_KEY;
@@ -120,11 +123,18 @@ class LuxorGameBuilder implements GameBuilder {
       // for externally sandboxed environments).
       // `codex exec` reads CODEX_API_KEY (OPENAI_API_KEY alone sends no auth header).
       const codexEnv = { CODEX_API_KEY: "secrets://OPENAI_API_KEY", OPENAI_API_KEY: "secrets://OPENAI_API_KEY" };
-      const codex = (prompt: string) =>
-        run(
-          `cd ${GAME_DIR} && codex exec --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox -C ${GAME_DIR}${BUILD_MODEL ? ` -m ${sh(BUILD_MODEL)}` : ""} ${sh(prompt)} < /dev/null`,
+      let buildTokens = 0;
+      const codex = async (prompt: string) => {
+        const res = await run(
+          // Full transcript goes to a log; we read its tail (errors + the final "tokens used").
+          `cd ${GAME_DIR} && codex exec --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox -C ${GAME_DIR}${BUILD_MODEL ? ` -m ${sh(BUILD_MODEL)}` : ""} ${sh(prompt)} < /dev/null > /home/tenki/codex-$(date +%s).log 2>&1; ec=$?; tail -c 20000 $(ls -t /home/tenki/codex-*.log | head -1); exit $ec`,
           { timeoutMs: BUILD_TIMEOUT_MS, env: codexEnv },
         );
+        // codex exec prints "tokens used" followed by the count.
+        const m = /tokens used\s*\n?\s*([\d,]+)/i.exec(res.out);
+        if (m) buildTokens += Number(m[1]!.replace(/,/g, ""));
+        return res;
+      };
 
       onProgress("building");
       const built = await codex("Read AGENTS.md (the build contract) and BUILD_PROMPT.md, then build the game. Run `npm run selftest` and fix problems until it passes.");
@@ -172,7 +182,7 @@ class LuxorGameBuilder implements GameBuilder {
       // Hostnames include a region; always use what the API returns.
       const url = exposed.previewUrl.replace(/\/$/, "");
       await waitForPublicHealth(`${url}/healthz`);
-      return { ref: session.id, url, provider: "luxor" };
+      return { ref: session.id, url, provider: "luxor", buildTokens };
     } catch (e) {
       await session.close().catch(() => {});
       throw e;

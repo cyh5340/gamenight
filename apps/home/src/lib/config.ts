@@ -34,7 +34,19 @@ export const config = {
   },
   roomProvider: (env.ROOM_PROVIDER || "local") as "local" | "luxor",
   /** Rooms clean themselves up after this long, no matter what. */
-  roomMaxDurationMs: Number(env.ROOM_MAX_DURATION_MS || 4 * 60 * 60 * 1000),
+  roomMaxDurationMs: Number(env.ROOM_MAX_DURATION_MS || 2 * 60 * 60 * 1000),
+  /** Shut a game down after this long with nobody connected. */
+  gameIdleMs: Number(env.GAME_IDLE_MS || 10 * 60 * 1000),
+  gameCpu: Number(env.GAME_CPU || 1),
+  gameMemoryMb: Number(env.GAME_MEMORY_MB || 2048),
+  limits: {
+    /** New games one chat may start per rolling 24h. */
+    perChatPerDay: Number(env.CHAT_BUILDS_PER_DAY || 5),
+    /** Builds running at once across everyone (OpenAI + Luxor concurrency). */
+    maxConcurrentBuilds: Number(env.MAX_CONCURRENT_BUILDS || 8),
+    /** New builds per rolling 24h across everyone: the hard spend ceiling. */
+    dailyBuildCap: Number(env.DAILY_BUILD_CAP || 150),
+  },
   adminToken: env.ADMIN_TOKEN ?? "",
   /** Pepper for hashing member handles so raw identifiers are never stored. */
   hashSecret: env.HASH_SECRET ?? (FAKE_CHAT ? "dev-hash-secret" : ""),

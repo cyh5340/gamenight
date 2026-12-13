@@ -74,7 +74,7 @@ let client: OpenAI | null = null;
 /** OpenAI by default; LLM_BASE_URL points it at any OpenAI-compatible endpoint (e.g. Nebius). */
 const MODEL = process.env.LLM_MODEL || "gpt-5.5";
 
-export async function designGame(input: DesignInput): Promise<GameSpec> {
+export async function designGame(input: DesignInput): Promise<GameSpec & { tokens?: number }> {
   const apiKey = process.env.LLM_API_KEY || process.env.OPENAI_API_KEY;
   if (!apiKey) return devSpec(input);
   // A hung request must never leave a game stuck in "designing".
@@ -97,6 +97,7 @@ export async function designGame(input: DesignInput): Promise<GameSpec> {
   if (!spec) throw new Error(`No game design returned (status=${response.status})`);
   return {
     ...spec,
+    tokens: response.usage?.total_tokens,
     playerCount: Math.min(16, Math.max(1, spec.playerCount)),
     title: spec.title.slice(0, 40),
     tagline: spec.tagline.slice(0, 120),
